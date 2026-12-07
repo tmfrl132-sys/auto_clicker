@@ -39,6 +39,7 @@ import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.GlobalKind
 import com.autoclicker.app.model.GlobalStep
 import com.autoclicker.app.model.Pick
+import com.autoclicker.app.model.Relation
 import com.autoclicker.app.model.Step
 import com.autoclicker.app.model.SwipeStep
 import com.autoclicker.app.model.Target
@@ -101,7 +102,9 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
     fun setTarget(i: Int, f: (Target) -> Target) =
         vm.edit<FindStep>(st.id) { s -> s.copy(targets = s.targets.mapIndexed { k, t -> if (k == i) f(t) else t }) }
 
-    Section("찾을 이미지") {
+    AnchorSection(vm, st, dir, a)
+
+    Section(if (st.anchors.isEmpty()) "찾을 이미지" else "찾을 이미지 (기준 이미지 옆에서 확인할 것)") {
         if (st.targets.isEmpty()) Text("아래 버튼으로 대상 화면에서 버튼을 잘라 등록해줘", color = MaterialTheme.colorScheme.error)
         st.targets.forEachIndexed { i, t ->
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -126,41 +129,45 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
                     onValueChange = { v -> setTarget(i) { it.copy(threshold = v.roundToInt() / 100.0) } },
                     valueRange = 60f..99f, steps = 38,
                 )
-                val mode = when {
-                    t.roi == Target.FULL -> RoiMode.FULL
-                    t.captured != null && t.roi == EditorViewModel.imageArea(t.captured) -> RoiMode.IMAGE
-                    else -> RoiMode.CUSTOM
-                }
-                Text("검색 영역")
-                RadioGroup(
-                    buildList {
-                        add(RoiMode.FULL to "전체화면")
-                        if (t.captured != null) add(RoiMode.IMAGE to "이미지 영역 (캡처한 위치 주변만, 빠름)")
-                        add(RoiMode.CUSTOM to "커스텀 지정")
-                    }, mode,
-                ) { m ->
-                    when (m) {
-                        RoiMode.FULL -> setTarget(i) { it.copy(roi = Target.FULL) }
-                        RoiMode.IMAGE -> setTarget(i) { it.copy(roi = EditorViewModel.imageArea(it.captured!!)) }
-                        RoiMode.CUSTOM -> a.pick(PickMode.RECT, PickPurpose.Roi(st.id, i))
+                if (st.anchors.isNotEmpty()) {
+                    Text("검색 영역: 기준 이미지 위치로 자동 결정", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    val mode = when {
+                        t.roi == Target.FULL -> RoiMode.FULL
+                        t.captured != null && t.roi == EditorViewModel.imageArea(t.captured) -> RoiMode.IMAGE
+                        else -> RoiMode.CUSTOM
                     }
-                }
-                if (mode == RoiMode.CUSTOM) {
-                    val r = t.roi
-                    Text(
-                        "L ${(r[0] * sw).roundToInt()}  T ${(r[1] * sh).roundToInt()}  " +
-                            "W ${((r[2] - r[0]) * sw).roundToInt()}  H ${((r[3] - r[1]) * sh).roundToInt()}",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        "왼쪽 절반" to listOf(0f, 0f, 0.5f, 1f), "오른쪽 절반" to listOf(0.5f, 0f, 1f, 1f),
-                        "위 절반" to listOf(0f, 0f, 1f, 0.5f), "아래 절반" to listOf(0f, 0.5f, 1f, 1f),
-                    ).forEach { (l, roi) ->
-                        FilterChip(t.roi == roi, { setTarget(i) { it.copy(roi = roi) } }, { Text(l) })
+                    Text("검색 영역")
+                    RadioGroup(
+                        buildList {
+                            add(RoiMode.FULL to "전체화면")
+                            if (t.captured != null) add(RoiMode.IMAGE to "이미지 영역 (캡처한 위치 주변만, 빠름)")
+                            add(RoiMode.CUSTOM to "커스텀 지정")
+                        }, mode,
+                    ) { m ->
+                        when (m) {
+                            RoiMode.FULL -> setTarget(i) { it.copy(roi = Target.FULL) }
+                            RoiMode.IMAGE -> setTarget(i) { it.copy(roi = EditorViewModel.imageArea(it.captured!!)) }
+                            RoiMode.CUSTOM -> a.pick(PickMode.RECT, PickPurpose.Roi(st.id, i))
+                        }
                     }
-                    FilterChip(false, { a.pick(PickMode.RECT, PickPurpose.Roi(st.id, i)) }, { Text("화면에서 지정") })
+                    if (mode == RoiMode.CUSTOM) {
+                        val r = t.roi
+                        Text(
+                            "L ${(r[0] * sw).roundToInt()}  T ${(r[1] * sh).roundToInt()}  " +
+                                "W ${((r[2] - r[0]) * sw).roundToInt()}  H ${((r[3] - r[1]) * sh).roundToInt()}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            "왼쪽 절반" to listOf(0f, 0f, 0.5f, 1f), "오른쪽 절반" to listOf(0.5f, 0f, 1f, 1f),
+                            "위 절반" to listOf(0f, 0f, 1f, 0.5f), "아래 절반" to listOf(0f, 0.5f, 1f, 1f),
+                        ).forEach { (l, roi) ->
+                            FilterChip(t.roi == roi, { setTarget(i) { it.copy(roi = roi) } }, { Text(l) })
+                        }
+                        FilterChip(false, { a.pick(PickMode.RECT, PickPurpose.Roi(st.id, i)) }, { Text("화면에서 지정") })
+                    }
                 }
                 SwitchRow("색상까지 비교 (색만 다른 버튼 구분)", t.color) { c -> setTarget(i) { it.copy(color = c) } }
             }
@@ -183,7 +190,12 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
     Section("인식 성공 시") {
         SwitchRow("클릭하기", st.click) { c -> vm.edit<FindStep>(st.id) { it.copy(click = c) } }
         if (st.click) {
-            RadioGroup(listOf(false to "찾은 이미지 위치", true to "지정한 위치"), st.clickAt != null) { fixed ->
+            if (st.anchors.isNotEmpty() && st.clickAt == null) {
+                RadioGroup(listOf(false to "찾은 이미지(예: 2원) 클릭", true to "기준 이미지(예: 아이콘) 클릭"), st.clickAnchor) { ca ->
+                    vm.edit<FindStep>(st.id) { it.copy(clickAnchor = ca) }
+                }
+            }
+            RadioGroup(listOf(false to "찾은 위치", true to "지정한 고정 위치"), st.clickAt != null) { fixed ->
                 if (fixed) a.pick(PickMode.POINT, PickPurpose.FindClickPoint(st.id))
                 else vm.edit<FindStep>(st.id) { it.copy(clickAt = null) }
             }
@@ -209,7 +221,70 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
                 Modifier.weight(1f))
         }
         Text("0회 = 한 번만 찾고 바로 실패 처리", style = MaterialTheme.typography.bodySmall)
+        SwitchRow("다시 찾기 전에 스와이프 (목록 내리며 찾기)", st.retrySwipe != null) { on ->
+            vm.edit<FindStep>(st.id) {
+                it.copy(retrySwipe = if (on) listOf(540, 1800, 540, 1000) else null,
+                    retries = if (on && it.retries == 0) 5 else it.retries)
+            }
+        }
+        st.retrySwipe?.let { sw ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("(${sw[0]}, ${sw[1]}) → (${sw[2]}, ${sw[3]})", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                OutlinedButton({ a.pick(PickMode.LINE, PickPurpose.RetrySwipe(st.id)) }) { Text("화면에서 지정") }
+            }
+            Text("위로 드래그 = 목록이 아래로 내려감", style = MaterialTheme.typography.bodySmall)
+        }
         NextDropdown("이동", st.onNotFound, steps, index) { n -> vm.edit<FindStep>(st.id) { it.copy(onNotFound = n) } }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AnchorSection(vm: EditorViewModel, st: FindStep, dir: File, a: EditorActions) {
+    var open by remember { mutableStateOf(st.anchors.isNotEmpty()) }
+    Section("기준 이미지 (선택)") {
+        if (!open && st.anchors.isEmpty()) {
+            Text("예: 쿠팡 아이콘을 먼저 찾고, 그 줄 오른쪽의 '2원'만 확인", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton({ open = true }, Modifier.fillMaxWidth()) { Text("기준 이미지 사용하기") }
+            return@Section
+        }
+        Text("기준 이미지를 모두 찾은 뒤 위에서부터 한 줄씩, 그 옆에 아래 '찾을 이미지'가 있는지 확인해. " +
+            "없으면(예: 참여완료) 그 줄은 건너뛰어.", style = MaterialTheme.typography.bodySmall)
+        st.anchors.forEachIndexed { i, t ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("기준${i + 1}")
+                Thumb(File(dir, t.image), Modifier.weight(1f, fill = false))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton({ a.pick(PickMode.RECT, PickPurpose.ReplaceAnchor(st.id, i)) }) { Text("다시 캡처") }
+                OutlinedButton({ vm.edit<FindStep>(st.id) { s -> s.copy(anchors = s.anchors.filterIndexed { k, _ -> k != i }) } }) {
+                    Text("삭제")
+                }
+            }
+            Text("유사도 ${(t.threshold * 100).roundToInt()}%")
+            Slider(
+                value = (t.threshold * 100).toFloat(),
+                onValueChange = { v ->
+                    vm.edit<FindStep>(st.id) { s ->
+                        s.copy(anchors = s.anchors.mapIndexed { k, x -> if (k == i) x.copy(threshold = v.roundToInt() / 100.0) else x })
+                    }
+                },
+                valueRange = 60f..99f, steps = 38,
+            )
+        }
+        Button({ a.pick(PickMode.RECT, PickPurpose.NewAnchor(st.id)) }, Modifier.fillMaxWidth()) {
+            Text(if (st.anchors.isEmpty()) "📷 기준 이미지 캡처 (예: 쿠팡 아이콘)" else "📷 기준 이미지 추가 (예: 하프클럽)")
+        }
+        if (st.anchors.isNotEmpty()) {
+            Dropdown(
+                "찾을 이미지 위치",
+                listOf(
+                    Relation.RIGHT to "같은 줄 오른쪽", Relation.LEFT to "같은 줄 왼쪽", Relation.ROW to "같은 줄 전체",
+                    Relation.BELOW to "바로 아래", Relation.CAPTURED to "캡처할 때 위치 관계 그대로",
+                ),
+                st.relation,
+            ) { r -> vm.edit<FindStep>(st.id) { it.copy(relation = r) } }
+        }
     }
 }
 
@@ -314,6 +389,8 @@ private fun AppEditor(vm: EditorViewModel, st: AppStep) {
 /** 접힌 상태에서 보여줄 한 줄 요약 */
 fun summary(step: Step): String = when (step) {
     is FindStep -> if (step.targets.isEmpty()) "이미지 없음" else
+        (if (step.anchors.isNotEmpty()) "기준 ${step.anchors.size}개 옆 · " else "") +
+        (if (step.retrySwipe != null) "스와이프하며 " else "") +
         "이미지 ${step.targets.size}개 · 유사도 ${(step.targets.minOf { it.threshold } * 100).roundToInt()}%" +
             (if (!step.click) " · 클릭 안 함" else "") + (if (step.retries > 0) " · 재시도 ${step.retries}회" else "")
     is ClickStep -> "(${step.x}, ${step.y})" + (if (step.repeat > 1) " × ${step.repeat}" else "")

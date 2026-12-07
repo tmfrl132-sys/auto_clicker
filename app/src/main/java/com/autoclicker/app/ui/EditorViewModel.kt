@@ -92,6 +92,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         return id
     }
 
+    /** 이미지 검색 + '기준 이미지' 모드로 바로 시작 */
+    fun addAnchorFind(): String {
+        val id = addStep(StepKind.FIND)
+        edit<FindStep>(id) { it.copy(name = "기준 이미지 옆 찾기", retries = 5, retryDelayMs = 800,
+            retrySwipe = listOf(540, 1800, 540, 1000)) }
+        return id
+    }
+
     fun deleteStep(id: String) = update { s ->
         s.copy(steps = s.steps.filter { it.id != id }.map { it.unlink(id) })
     }
@@ -149,6 +157,16 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                 edit<FindStep>(p.stepId) { st ->
                     st.copy(targets = st.targets.mapIndexed { i, t -> if (i == p.index) t.copy(roi = data.ratio()) else t })
                 }
+            is PickPurpose.NewAnchor -> if (data is PickData.Area && data.imageFile != null)
+                edit<FindStep>(p.stepId) { it.copy(anchors = it.anchors + Target(data.imageFile, captured = data.ratio())) }
+            is PickPurpose.ReplaceAnchor -> if (data is PickData.Area && data.imageFile != null)
+                edit<FindStep>(p.stepId) { st ->
+                    st.copy(anchors = st.anchors.mapIndexed { i, t ->
+                        if (i == p.index) t.copy(image = data.imageFile, captured = data.ratio()) else t
+                    })
+                }
+            is PickPurpose.RetrySwipe -> if (data is PickData.Line)
+                edit<FindStep>(p.stepId) { it.copy(retrySwipe = listOf(data.x1, data.y1, data.x2, data.y2)) }
             is PickPurpose.ClickPoint -> if (data is PickData.Point)
                 edit<ClickStep>(p.stepId) { it.copy(x = data.x, y = data.y) }
             is PickPurpose.FindClickPoint -> if (data is PickData.Point)
@@ -162,6 +180,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             is PickPurpose.Roi -> p.stepId
             is PickPurpose.ClickPoint -> p.stepId
             is PickPurpose.FindClickPoint -> p.stepId
+            is PickPurpose.NewAnchor -> p.stepId
+            is PickPurpose.ReplaceAnchor -> p.stepId
+            is PickPurpose.RetrySwipe -> p.stepId
             is PickPurpose.SwipeLine -> p.stepId
         }
     }

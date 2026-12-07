@@ -127,6 +127,7 @@ fun EditorScreen(
                         StepKind.entries.forEach { k ->
                             OutlinedButton({ vm.addStep(k) }) { Text("+ ${k.label}") }
                         }
+                        OutlinedButton({ vm.addAnchorFind() }) { Text("+ 기준 이미지 옆 찾기") }
                     }
                 }
             }

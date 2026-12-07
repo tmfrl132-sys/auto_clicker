@@ -44,7 +44,7 @@
 
 | type | 필드 | 설명 |
 |---|---|---|
-| `find` | `targets[]`, `pick`, `click`, `clickAt`, `clickCount`, `offset`, `retries`, `retryDelayMs`, `next`, `onNotFound` | 캡처 1장에서 후보 전부 검색 → `pick` 규칙으로 1개 선택 → 클릭 → `next`. 못 찾으면 `retries`회 재검색 후 `onNotFound` |
+| `find` | `targets[]`, `anchors[]`, `relation`, `clickAnchor`, `retrySwipe`, `pick`, `click`, `clickAt`, `clickCount`, `offset`, `retries`, `retryDelayMs`, `next`, `onNotFound` | 캡처 1장에서 후보 전부 검색 → `pick` 규칙으로 1개 선택 → 클릭 → `next`. 못 찾으면 `retries`회 재검색 후 `onNotFound` |
 | `click` | `x`, `y`, `type`(TAP/DOUBLE/LONG), `repeat`, `randomRadiusPx` | 좌표 탭 |
 | `swipe` | `from[x,y]`, `to[x,y]`, `durationMs` | 스와이프 |
 | `delay` | `ms`, `maxMs` | 대기 (`maxMs` 있으면 범위 무작위) |
@@ -53,6 +53,8 @@
 
 - 공통: `id`, `name`, `delayBeforeMs`(실행 전 추가 대기), `next`(생략 = 목록상 다음, `LOOP` = 이번 반복 종료, `STOP` = 종료), `delayAfterMs`
 - target: `image`, `roi`[l,t,r,b] (0~1 비율), `threshold`(기본 0.9), `color`(기본 true)
+- anchors: 기준 이미지를 먼저 찾고 그 주변(`relation`: RIGHT/LEFT/ROW/BELOW/CAPTURED)에서만 targets 확인
+- retrySwipe: [x1,y1,x2,y2] 다시 찾기 전 스와이프 (목록 내리며 찾기)
 - pick: `PRIORITY`(targets 순서 우선), `BEST`, `LEFTMOST`, `TOPMOST`
 
 ## 빌드

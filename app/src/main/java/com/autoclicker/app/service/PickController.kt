@@ -13,6 +13,8 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.autoclicker.app.engine.Match
+import com.autoclicker.app.engine.Relative
 import com.autoclicker.app.engine.ScenarioRunner
 import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.title
@@ -59,6 +61,8 @@ class PickController(
     fun startPick(req: PickRequest) {
         val what = when (req.purpose) {
             is PickPurpose.NewTarget, is PickPurpose.ReplaceTarget -> "찾을 이미지"
+            is PickPurpose.NewAnchor, is PickPurpose.ReplaceAnchor -> "기준 이미지"
+            is PickPurpose.RetrySwipe -> "재시도 스와이프"
             is PickPurpose.Roi -> "검색 영역"
             is PickPurpose.ClickPoint, is PickPurpose.FindClickPoint -> "클릭 위치"
             is PickPurpose.SwipeLine -> "스와이프"
@@ -205,6 +209,7 @@ class PickController(
         bmp.recycle()
         try {
             if (step.targets.isEmpty()) return "이미지가 지정되지 않았어"
+            if (step.anchors.isNotEmpty()) return anchorReport(matcher, frame, step)
             return step.targets.mapIndexed { i, t ->
                 val m = matcher.best(frame, t, i)
                 val ok = m != null && m.score >= t.threshold
@@ -215,6 +220,31 @@ class PickController(
         } finally {
             frame.release(); matcher.release()
         }
+    }
+
+    /** 기준 이미지 모드: 기준 이미지별로 그 줄에서 찾을 이미지 유사도 표시 */
+    private fun anchorReport(matcher: TemplateMatcher, frame: TemplateMatcher.Frame, step: FindStep): String {
+        val hits = matcher.findAll(frame, step.anchors).sortedWith(compareBy<Match> { it.y }.thenBy { it.x })
+        if (hits.isEmpty()) {
+            return "기준 이미지를 못 찾음\n" + step.anchors.mapIndexed { i, t ->
+                val b = matcher.best(frame, t, i)
+                "기준${i + 1}: 최고 유사도 ${b?.let { "%.1f%%".format(it.score * 100) } ?: "이미지 없음"} (기준 ${"%.0f".format(t.threshold * 100)}%)"
+            }.joinToString("\n")
+        }
+        var chosen = false
+        return hits.take(8).joinToString("\n") { a ->
+            val parts = step.targets.mapIndexed { i, t ->
+                val local = t.copy(roi = Relative.roi(a, step.anchors.getOrNull(a.targetIndex), t, step.relation, frame.width, frame.height))
+                val b = matcher.best(frame, local, i)
+                val ok = b != null && b.score >= t.threshold
+                Triple(i, b, ok)
+            }
+            val ok = parts.any { it.third }
+            val mark = if (ok && !chosen) { chosen = true; "👉 클릭 대상" } else if (ok) "✅" else "❌ 건너뜀"
+            "기준${a.targetIndex + 1} y=${a.cy}: " + parts.joinToString(", ") { (i, b, _) ->
+                "이미지${i + 1} ${b?.let { "%.0f%%".format(it.score * 100) } ?: "-"}"
+            } + "  $mark"
+        } + if (hits.size > 8) "\n… 외 ${hits.size - 8}개" else ""
     }
 
     // ───────── 공통 ─────────

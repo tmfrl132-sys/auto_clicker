@@ -12,6 +12,10 @@ sealed class PickPurpose {
     data class NewTarget(val stepId: String) : PickPurpose()
     data class ReplaceTarget(val stepId: String, val index: Int) : PickPurpose()
     data class Roi(val stepId: String, val index: Int) : PickPurpose()
+    data class NewAnchor(val stepId: String) : PickPurpose()
+    data class ReplaceAnchor(val stepId: String, val index: Int) : PickPurpose()
+    /** 못 찾았을 때 다시 찾기 전 스와이프 */
+    data class RetrySwipe(val stepId: String) : PickPurpose()
     data class ClickPoint(val stepId: String) : PickPurpose()
     /** 이미지 검색 성공 시 누를 고정 위치 */
     data class FindClickPoint(val stepId: String) : PickPurpose()

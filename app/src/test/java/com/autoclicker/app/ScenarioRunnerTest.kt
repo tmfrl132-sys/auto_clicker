@@ -34,15 +34,37 @@ class FakeDevice : Device {
     var screen: Map<String, List<Int>> = emptyMap()
     val actions = mutableListOf<String>()
 
-    override suspend fun findAll(targets: List<Target>): List<Match> =
+    /** 위치까지 지정한 이미지 (화면 1000×2000). 스와이프하면 y 이동 */
+    data class Item(val image: String, val x: Int, val y: Int, val w: Int = 100, val h: Int = 60)
+    var items: List<Item> = emptyList()
+    val taps = mutableListOf<Pair<Int, Int>>()
+
+    private fun find(targets: List<Target>): List<Match> =
         targets.flatMapIndexed { i, t ->
             (screen[t.image] ?: emptyList())
                 .filter { x -> x >= t.roi[0] * 1000 && x < t.roi[2] * 1000 }
-                .map { x -> Match(i, x, 100, 40, 20, 0.95) }
+                .map { x -> Match(i, x, 100, 40, 20, 0.95) } +
+            items.filter {
+                it.image == t.image && it.x >= t.roi[0] * 1000 && it.y >= t.roi[1] * 2000 &&
+                    it.x + it.w <= t.roi[2] * 1000 && it.y + it.h <= t.roi[3] * 2000 && it.y >= 0 && it.y + it.h <= 2000
+            }.map { Match(i, it.x, it.y, it.w, it.h, 0.95) }
         }
 
-    override suspend fun tap(x: Int, y: Int, pressMs: Long) { actions += "tap" }
-    override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) { actions += "swipe" }
+    override suspend fun findAll(targets: List<Target>): List<Match> = find(targets)
+
+    override suspend fun <R> withFrame(block: (com.autoclicker.app.engine.Finder) -> R): R? =
+        block(object : com.autoclicker.app.engine.Finder {
+            override val width = 1000
+            override val height = 2000
+            override fun find(targets: List<Target>) = this@FakeDevice.find(targets)
+        })
+
+    override suspend fun tap(x: Int, y: Int, pressMs: Long) { actions += "tap"; taps += x to y }
+    override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) {
+        actions += "swipe"
+        val dy = y2 - y1
+        items = items.map { it.copy(y = it.y + dy) }
+    }
     override suspend fun global(kind: GlobalKind) { actions += kind.name }
     override suspend fun openApp(packageName: String): Boolean { actions += "open:$packageName"; return true }
 }
@@ -230,5 +252,69 @@ class ScenarioRunnerTest {
     @Test fun singleTestHonorsDelayBefore() = runTest {
         ScenarioRunner(FakeDevice()).runSingle(GlobalStep("g", delayBeforeMs = 700, delayAfterMs = 0), Humanize(enabled = false))
         assertEquals(700, currentTime)
+    }
+
+    // 쿠팡/하프클럽 미션 목록 재현: 아이콘(x=60) 오른쪽(x=660)에 2원 또는 참여완료
+    private fun missionList() = listOf(
+        FakeDevice.Item("coupang.png", 60, 600, 150, 150),
+        FakeDevice.Item("done.png", 660, 640, 180, 80),      // 쿠팡 줄: 참여완료
+        FakeDevice.Item("won.png", 660, 850, 180, 80),       // WON 줄: 2원 있지만 기준 이미지 아님
+        FakeDevice.Item("halfclub.png", 60, 1030, 150, 150),
+        FakeDevice.Item("2won.png", 660, 1060, 180, 80),     // 하프클럽 줄: 2원
+    )
+
+    private fun anchorStep(retries: Int = 0, swipe: List<Int>? = null, clickAnchor: Boolean = false) = FindStep(
+        "a", targets = listOf(Target("2won.png")),
+        anchors = listOf(Target("coupang.png"), Target("halfclub.png")),
+        retries = retries, retryDelayMs = 500, retrySwipe = swipe, clickAnchor = clickAnchor, delayAfterMs = 0,
+    )
+
+    @Test fun anchorSkipsDoneRowAndClicksNextRow2won() = runTest {
+        val dev = FakeDevice().apply { items = missionList() }
+        assertTrue(ScenarioRunner(dev).runSingle(anchorStep(), Humanize(enabled = false)))
+        assertEquals(listOf(750 to 1100), dev.taps) // 하프클럽 줄 2원 중심
+    }
+
+    @Test fun anchorIgnores2wonNotInAnchorRow() = runTest {
+        // 기준 이미지 줄엔 참여완료뿐, 다른 줄에 2원 → 못 찾음
+        val dev = FakeDevice().apply {
+            items = listOf(
+                FakeDevice.Item("coupang.png", 60, 600, 150, 150),
+                FakeDevice.Item("done.png", 660, 640, 180, 80),
+                FakeDevice.Item("2won.png", 660, 1300, 180, 80),
+            )
+        }
+        assertTrue(!ScenarioRunner(dev).runSingle(anchorStep(), Humanize(enabled = false)))
+        assertTrue(dev.taps.isEmpty())
+    }
+
+    @Test fun anchorClickAnchorOption() = runTest {
+        val dev = FakeDevice().apply { items = missionList() }
+        ScenarioRunner(dev).runSingle(anchorStep(clickAnchor = true), Humanize(enabled = false))
+        assertEquals(listOf(135 to 1105), dev.taps) // 하프클럽 아이콘 중심
+    }
+
+    @Test fun swipeRetryScrollsUntilFound() = runTest {
+        // 처음 화면엔 쿠팡(참여완료)만, 하프클럽 줄은 화면 아래(y=3400) → 800px 스와이프 2번 후 보임
+        val dev = FakeDevice().apply {
+            items = listOf(
+                FakeDevice.Item("coupang.png", 60, 600, 150, 150),
+                FakeDevice.Item("done.png", 660, 640, 180, 80),
+                FakeDevice.Item("halfclub.png", 60, 3400, 150, 150),
+                FakeDevice.Item("2won.png", 660, 3430, 180, 80),
+            )
+        }
+        val found = ScenarioRunner(dev).runSingle(
+            anchorStep(retries = 5, swipe = listOf(500, 1800, 500, 1000)), Humanize(enabled = false),
+        )
+        assertTrue(found)
+        assertEquals(2, dev.actions.count { it == "swipe" })
+        assertEquals("tap", dev.actions.last())
+    }
+
+    @Test fun relativeRoiRightBand() {
+        val roi = com.autoclicker.app.engine.Relative.roi(
+            Match(0, 60, 600, 150, 150, 0.9), null, Target("x"), com.autoclicker.app.model.Relation.RIGHT, 1000, 2000)
+        assertEquals(listOf(0.21f, 0.2625f, 1f, 0.4125f), roi)
     }
 }

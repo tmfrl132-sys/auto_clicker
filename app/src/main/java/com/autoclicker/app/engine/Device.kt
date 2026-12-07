@@ -17,8 +17,18 @@ data class Match(
     val cy: Int get() = y + h / 2
 }
 
+/** 한 장의 화면 캡처 위에서 여러 번 검색 */
+interface Finder {
+    val width: Int
+    val height: Int
+    fun find(targets: List<Target>): List<Match>
+}
+
 /** 실행기가 쓰는 기기 추상화. 실제 구현은 AccessibilityService, 테스트는 가짜. */
 interface Device {
+    /** 캡처 1장을 잡고 그 위에서 block 실행. 캡처 실패 시 null */
+    suspend fun <R> withFrame(block: (Finder) -> R): R?
+
     /** 캡처 1장에서 모든 target 의 후보를 찾아 반환 (임계값 통과분만). */
     suspend fun findAll(targets: List<Target>): List<Match>
     suspend fun tap(x: Int, y: Int, pressMs: Long)

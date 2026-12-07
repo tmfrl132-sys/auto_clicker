@@ -158,6 +158,20 @@ class ClickerService : AccessibilityService(), Device {
         return try { m.findAll(frame, targets) } finally { frame.release() }
     }
 
+    override suspend fun <R> withFrame(block: (com.autoclicker.app.engine.Finder) -> R): R? {
+        val m = matcher ?: return null
+        val bmp = captureScreen() ?: return null
+        val frame = TemplateMatcher.Frame(bmp)
+        bmp.recycle()
+        return try {
+            block(object : com.autoclicker.app.engine.Finder {
+                override val width = frame.width
+                override val height = frame.height
+                override fun find(targets: List<Target>) = m.findAll(frame, targets)
+            })
+        } finally { frame.release() }
+    }
+
     override suspend fun tap(x: Int, y: Int, pressMs: Long) {
         val p = Path().apply { moveTo(x.toFloat(), y.toFloat()) }
         gesture(GestureDescription.StrokeDescription(p, 0, pressMs))

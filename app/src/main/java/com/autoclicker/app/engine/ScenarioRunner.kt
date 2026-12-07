@@ -105,7 +105,7 @@ class ScenarioRunner(
         val tag = "$prefix${step.title()}"
         return when (step) {
             is FindStep -> {
-                val m = findWithRetry(step, h)
+                val m = findWithRetry(step, h, tag)
                 if (m == null) {
                     log("$tag: 못 찾음")
                     step.onNotFound to false
@@ -178,13 +178,42 @@ class ScenarioRunner(
         return (step.x + (d * cos(a)).toInt()) to (step.y + (d * sin(a)).toInt())
     }
 
-    private suspend fun findWithRetry(step: FindStep, h: Humanizer): Match? {
+    private suspend fun findWithRetry(step: FindStep, h: Humanizer, tag: String): Match? {
         var attempt = 0
         while (true) {
-            val m = pickMatch(device.findAll(step.targets), step.pick)
+            val m = findOnce(step, tag)
             if (m != null || attempt >= step.retries) return m
             attempt++
+            step.retrySwipe?.let { sw ->
+                val (x1, y1) = h.fixed(sw[0], sw[1])
+                val (x2, y2) = h.fixed(sw[2], sw[3])
+                log("$tag: 스와이프 후 다시 찾기 ($attempt/${step.retries})")
+                device.swipe(x1, y1, x2, y2, h.delay(350).coerceAtLeast(150))
+            }
             delay(h.delay(step.retryDelayMs))
+        }
+    }
+
+    /**
+     * 기준 이미지가 없으면 일반 검색.
+     * 있으면 캡처 1장에서 기준 이미지를 위→아래 순으로 모두 찾고,
+     * 각각의 주변(relation)에서 찾을 이미지를 검사해 처음 맞는 줄을 반환.
+     */
+    private suspend fun findOnce(step: FindStep, tag: String): Match? {
+        if (step.anchors.isEmpty()) return pickMatch(device.findAll(step.targets), step.pick)
+        return device.withFrame { f ->
+            val anchors = f.find(step.anchors).sortedWith(compareBy<Match> { it.y }.thenBy { it.x })
+            var checked = 0
+            for (a in anchors) {
+                checked++
+                val local = step.targets.map { t ->
+                    t.copy(roi = Relative.roi(a, step.anchors.getOrNull(a.targetIndex), t, step.relation, f.width, f.height))
+                }
+                val m = pickMatch(f.find(local), step.pick) ?: continue
+                return@withFrame if (step.clickAnchor) a.copy(score = m.score) else m
+            }
+            if (checked > 0) log("$tag: 기준 이미지 ${checked}개 찾음, 조건 맞는 줄 없음")
+            null
         }
     }
 }

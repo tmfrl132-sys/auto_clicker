@@ -66,6 +66,21 @@ enum class Pick {
     TOPMOST,
 }
 
+/** 기준 이미지에 대해 찾을 이미지가 어디 있는지 */
+@Serializable
+enum class Relation {
+    /** 같은 줄 오른쪽 */
+    RIGHT,
+    /** 같은 줄 왼쪽 */
+    LEFT,
+    /** 같은 줄 전체 */
+    ROW,
+    /** 바로 아래 */
+    BELOW,
+    /** 캡처할 때의 위치 관계 그대로 */
+    CAPTURED,
+}
+
 @Serializable
 enum class GlobalKind { BACK, HOME, RECENTS, NOTIFICATIONS }
 
@@ -92,6 +107,11 @@ data class FindStep(
     override val name: String = "",
     override val delayBeforeMs: Long = 0,
     val targets: List<Target> = emptyList(),
+    /** 기준 이미지. 비어 있지 않으면 이걸 먼저 찾고, 그 주변(relation)에서만 targets 를 찾는다 */
+    val anchors: List<Target> = emptyList(),
+    val relation: Relation = Relation.RIGHT,
+    /** true = 기준 이미지를 클릭, false = 찾은 이미지를 클릭 */
+    val clickAnchor: Boolean = false,
     val pick: Pick = Pick.PRIORITY,
     /** 찾으면 클릭할지 */
     val click: Boolean = true,
@@ -104,6 +124,8 @@ data class FindStep(
     /** 못 찾았을 때 재검색 횟수 (0 = 한 번만 검색) */
     val retries: Int = 0,
     val retryDelayMs: Long = 500,
+    /** 다시 찾기 전에 할 스와이프 [x1, y1, x2, y2]. null = 스와이프 안 함 */
+    val retrySwipe: List<Int>? = null,
     override val next: String? = null,
     /** 못 찾았을 때 다음 단계. null = 목록상 다음. */
     val onNotFound: String? = null,
@@ -254,7 +276,8 @@ object ScenarioJson {
                     if (st.targets.isEmpty()) errs += "${where(st)}: 찾을 이미지가 없음"
                     if (st.offset.size != 2) errs += "${where(st)}: offset 은 [dx, dy]"
                     if (st.clickAt != null && st.clickAt.size != 2) errs += "${where(st)}: 클릭 위치는 [x, y]"
-                    st.targets.forEach { t ->
+                    if (st.retrySwipe != null && st.retrySwipe.size != 4) errs += "${where(st)}: 재시도 스와이프 좌표 잘못됨"
+                    (st.targets + st.anchors).forEach { t ->
                         val r = t.roi
                         if (r.size != 4 || r.any { it < 0f || it > 1f } || r[0] >= r[2] || r[1] >= r[3])
                             errs += "${where(st)}: 검색 영역 잘못됨"
