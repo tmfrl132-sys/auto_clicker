@@ -13,6 +13,7 @@ import com.autoclicker.app.model.Scenario
 import com.autoclicker.app.model.Step
 import com.autoclicker.app.model.SwipeStep
 import com.autoclicker.app.model.Target
+import com.autoclicker.app.model.images
 import com.autoclicker.app.model.unlink
 import com.autoclicker.app.model.withId
 import com.autoclicker.app.service.PickBus
@@ -53,6 +54,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         dir = d
         _scenario.value = runCatching { repo.load(d) }.getOrNull()
         repo.selected = d
+        consume() // 대기 중인 캡처 결과부터 반영
         // 대상 앱이 비어 있으면 방금 쓰던 앱으로 채움
         val last = com.autoclicker.app.service.ClickerService.lastApp.value
         if (_scenario.value?.targetPackage == null && last != null)
@@ -69,6 +71,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val n = f(s)
         _scenario.value = n
         repo.save(d, n)
+        // 이번 수정으로 더 이상 안 쓰게 된 이미지만 삭제 (캡처 직후 아직 반영 전인 파일은 건드리지 않음)
+        repo.deleteImages(d, s.images() - n.images())
         refreshErrors()
     }
 

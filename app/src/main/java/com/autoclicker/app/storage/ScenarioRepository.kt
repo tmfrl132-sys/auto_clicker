@@ -6,6 +6,7 @@ import androidx.documentfile.provider.DocumentFile
 import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.Scenario
 import com.autoclicker.app.model.ScenarioJson
+import com.autoclicker.app.model.images
 import java.io.File
 
 data class ScenarioEntry(val dir: String, val name: String, val stepCount: Int, val errors: List<String>)
@@ -36,7 +37,6 @@ class ScenarioRepository(private val ctx: Context) {
         val tmp = File(d, "$FILE.tmp")
         tmp.writeText(ScenarioJson.encode(s))
         tmp.renameTo(File(d, FILE))
-        cleanupImages(dirName, s)
     }
 
     fun create(name: String): String {
@@ -67,18 +67,13 @@ class ScenarioRepository(private val ctx: Context) {
         val s = runCatching { load(name) }.getOrElse { return listOf("파일 읽기 실패: ${it.message}") }
         val errs = ScenarioJson.validate(s).toMutableList()
         val d = dir(name)
-        s.steps.filterIsInstance<FindStep>().flatMap { it.targets }.map { it.image }.distinct()
-            .filter { !File(d, it).exists() }.forEach { errs += "이미지 파일 없음: $it" }
+        s.images().filter { !File(d, it).exists() }.forEach { errs += "이미지 파일 없음: $it" }
         return errs
     }
 
-    /** 앱이 만든 이미지(img_*.png) 중 더 이상 안 쓰는 것 삭제 */
-    private fun cleanupImages(dirName: String, s: Scenario) {
-        val used = s.steps.filterIsInstance<FindStep>().flatMap { it.targets }.map { it.image }.toSet()
-        val cutoff = System.currentTimeMillis() - 10 * 60_000 // 방금 캡처한 건 유지
-        dir(dirName).listFiles()?.filter {
-            it.name.startsWith("img_") && it.name.endsWith(".png") && it.name !in used && it.lastModified() < cutoff
-        }?.forEach { it.delete() }
+    /** 사용자가 지운/교체한 이미지 파일 삭제 (앱이 만든 img_*.png 만) */
+    fun deleteImages(dirName: String, names: Collection<String>) {
+        names.filter { it.startsWith("img_") && it.endsWith(".png") }.forEach { File(dir(dirName), it).delete() }
     }
 
     /** SAF 로 고른 폴더(scenario.json + 이미지)를 통째로 복사. @return 폴더명 */

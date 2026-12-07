@@ -201,6 +201,10 @@ data class AppStep(
     override val delayAfterMs: Long = 2000,
 ) : Step()
 
+/** 시나리오가 쓰는 모든 이미지 파일명 (찾을 이미지 + 기준 이미지) */
+fun Scenario.images(): Set<String> =
+    steps.filterIsInstance<FindStep>().flatMap { it.targets + it.anchors }.map { it.image }.toSet()
+
 /** 화면 표시용 기본 이름 */
 fun Step.typeLabel(): String = when (this) {
     is FindStep -> "이미지 검색"

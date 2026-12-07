@@ -13,6 +13,7 @@ import com.autoclicker.app.model.DelayStep
 import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.GlobalKind
 import com.autoclicker.app.model.Scenario
+import com.autoclicker.app.model.images
 import com.autoclicker.app.model.unlink
 import com.autoclicker.app.model.withCommon
 import com.autoclicker.app.model.GlobalStep
@@ -347,5 +348,12 @@ class ScenarioRunnerTest {
         val step = FindStep("a", targets = listOf(Target("instant2.png")), pick = Pick.LEFTMOST, delayAfterMs = 0)
         ScenarioRunner(dev).runSingle(step, Humanize(enabled = false))
         assertEquals(listOf(150 to 550), dev.taps)
+    }
+
+    @Test fun imagesIncludeAnchors() {
+        val s = Scenario("t", steps = listOf(
+            FindStep("a", targets = listOf(Target("img_2won.png")), anchors = listOf(Target("img_coupang.png"))),
+        ))
+        assertEquals(setOf("img_2won.png", "img_coupang.png"), s.images())
     }
 }
