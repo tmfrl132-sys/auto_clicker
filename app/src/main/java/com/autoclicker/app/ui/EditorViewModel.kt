@@ -53,6 +53,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         dir = d
         _scenario.value = runCatching { repo.load(d) }.getOrNull()
         repo.selected = d
+        // 대상 앱이 비어 있으면 방금 쓰던 앱으로 채움
+        val last = com.autoclicker.app.service.ClickerService.lastApp.value
+        if (_scenario.value?.targetPackage == null && last != null)
+            update { it.copy(targetPackage = last.first, targetLabel = last.second) }
         refreshErrors()
         consume()
     }
@@ -78,7 +82,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         val s = _scenario.value ?: return ""
         val id = newId(s)
         val step: Step = when (kind) {
-            StepKind.FIND -> FindStep(id)
+            StepKind.FIND -> FindStep(id, pick = com.autoclicker.app.model.Pick.TOPMOST)
             StepKind.CLICK -> ClickStep(id)
             StepKind.SWIPE -> SwipeStep(id)
             StepKind.DELAY -> DelayStep(id)

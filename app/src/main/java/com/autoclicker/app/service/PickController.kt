@@ -15,6 +15,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.autoclicker.app.engine.Match
 import com.autoclicker.app.engine.Relative
+import com.autoclicker.app.engine.orderMatches
+import com.autoclicker.app.model.Pick
 import com.autoclicker.app.engine.ScenarioRunner
 import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.title
@@ -210,13 +212,21 @@ class PickController(
         try {
             if (step.targets.isEmpty()) return "이미지가 지정되지 않았어"
             if (step.anchors.isNotEmpty()) return anchorReport(matcher, frame, step)
-            return step.targets.mapIndexed { i, t ->
+            val perTarget = step.targets.mapIndexed { i, t ->
                 val m = matcher.best(frame, t, i)
                 val ok = m != null && m.score >= t.threshold
                 val score = m?.let { "${"%.1f".format(it.score * 100)}%" } ?: "이미지 없음"
-                "이미지${i + 1}: ${if (ok) "✅ 찾음" else "❌ 못찾음"}  유사도 $score (기준 ${"%.0f".format(t.threshold * 100)}%)" +
-                    (if (ok && m != null) "  위치 (${m.cx}, ${m.cy})" else "")
-            }.joinToString("\n")
+                "이미지${i + 1}: ${if (ok) "✅" else "❌"} 최고 유사도 $score (기준 ${"%.0f".format(t.threshold * 100)}%)"
+            }
+            val hits = orderMatches(matcher.findAll(frame, step.targets), step.pick)
+            val order = when (step.pick) {
+                Pick.TOPMOST -> "위→아래"; Pick.LEFTMOST -> "왼→오"; Pick.BEST -> "유사도순"; Pick.PRIORITY -> "목록순"
+            }
+            val scan = if (hits.isEmpty()) "기준 넘는 것 없음 → 실패 처리" else
+                "기준 넘는 것 ${hits.size}개 ($order): " + hits.take(6).mapIndexed { k, m ->
+                    "${if (k == 0) "👉" else ""}(${m.cx},${m.cy})"
+                }.joinToString(" ") + (if (hits.size > 6) " …" else "")
+            return (perTarget + scan).joinToString("\n")
         } finally {
             frame.release(); matcher.release()
         }
@@ -224,7 +234,7 @@ class PickController(
 
     /** 기준 이미지 모드: 기준 이미지별로 그 줄에서 찾을 이미지 유사도 표시 */
     private fun anchorReport(matcher: TemplateMatcher, frame: TemplateMatcher.Frame, step: FindStep): String {
-        val hits = matcher.findAll(frame, step.anchors).sortedWith(compareBy<Match> { it.y }.thenBy { it.x })
+        val hits = orderMatches(matcher.findAll(frame, step.anchors), if (step.pick == Pick.LEFTMOST) Pick.LEFTMOST else Pick.TOPMOST)
         if (hits.isEmpty()) {
             return "기준 이미지를 못 찾음\n" + step.anchors.mapIndexed { i, t ->
                 val b = matcher.best(frame, t, i)

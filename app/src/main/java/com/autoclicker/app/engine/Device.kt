@@ -37,14 +37,30 @@ interface Device {
     suspend fun openApp(packageName: String): Boolean
 }
 
-fun pickMatch(candidates: List<Match>, pick: Pick): Match? {
-    if (candidates.isEmpty()) return null
-    return when (pick) {
-        Pick.PRIORITY -> candidates.sortedWith(
-            compareBy<Match> { it.targetIndex }.thenByDescending { it.score }
-        ).first()
-        Pick.BEST -> candidates.maxBy { it.score }
-        Pick.LEFTMOST -> candidates.sortedWith(compareBy<Match> { it.x }.thenBy { it.y }).first()
-        Pick.TOPMOST -> candidates.sortedWith(compareBy<Match> { it.y }.thenBy { it.x }).first()
+fun pickMatch(candidates: List<Match>, pick: Pick): Match? = orderMatches(candidates, pick).firstOrNull()
+
+/**
+ * 스캔 순서대로 정렬.
+ * TOPMOST = 위→아래 (같은 줄은 왼→오), LEFTMOST = 왼→오 (같은 열은 위→아래).
+ * 같은 줄/열 판정은 이미지 높이/폭의 절반 이내 차이를 허용 (몇 px 어긋나도 같은 줄로 봄).
+ */
+fun orderMatches(candidates: List<Match>, pick: Pick): List<Match> = when (pick) {
+    Pick.PRIORITY -> candidates.sortedWith(compareBy<Match> { it.targetIndex }.thenByDescending { it.score })
+    Pick.BEST -> candidates.sortedByDescending { it.score }
+    Pick.TOPMOST -> scan(candidates, primary = { it.cy }, secondary = { it.cx }, tol = { it.h / 2 })
+    Pick.LEFTMOST -> scan(candidates, primary = { it.cx }, secondary = { it.cy }, tol = { it.w / 2 })
+}
+
+private fun scan(ms: List<Match>, primary: (Match) -> Int, secondary: (Match) -> Int, tol: (Match) -> Int): List<Match> {
+    val sorted = ms.sortedBy(primary)
+    val out = ArrayList<Match>(ms.size)
+    var i = 0
+    while (i < sorted.size) {
+        val head = sorted[i]
+        var j = i + 1
+        while (j < sorted.size && primary(sorted[j]) - primary(head) <= tol(head)) j++
+        out += sorted.subList(i, j).sortedBy(secondary)
+        i = j
     }
+    return out
 }

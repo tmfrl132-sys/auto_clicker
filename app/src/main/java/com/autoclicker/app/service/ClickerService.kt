@@ -49,6 +49,9 @@ class ClickerService : AccessibilityService(), Device {
             private set
         private val _state = MutableStateFlow(RunState())
         val state: StateFlow<RunState> = _state
+        private val _lastApp = MutableStateFlow<Pair<String, String>?>(null)
+        /** (패키지, 이름) */
+        val lastApp: StateFlow<Pair<String, String>?> = _lastApp
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -67,7 +70,24 @@ class ClickerService : AccessibilityService(), Device {
         _state.value = RunState(true, false, if (cvReady) "준비됨" else "OpenCV 로드 실패")
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    /** 마지막으로 앞에 있던 '다른 앱' (우리 앱·시스템 UI·홈 화면 제외) */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "com.android.systemui" || pkg == homePackage) return
+        if (packageManager.getLaunchIntentForPackage(pkg) == null) return // 키보드 등 실행 불가 패키지 제외
+        if (_lastApp.value?.first != pkg) {
+            val label = runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+            }.getOrDefault(pkg)
+            _lastApp.value = pkg to label
+        }
+    }
+
+    private val homePackage: String? by lazy {
+        packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+            ?.activityInfo?.packageName
+    }
     override fun onInterrupt() {}
 
     override fun onDestroy() {

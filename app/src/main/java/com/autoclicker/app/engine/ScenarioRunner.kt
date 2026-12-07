@@ -8,6 +8,7 @@ import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.GlobalStep
 import com.autoclicker.app.model.Humanize
 import com.autoclicker.app.model.Next
+import com.autoclicker.app.model.Pick
 import com.autoclicker.app.model.Scenario
 import com.autoclicker.app.model.ScenarioJson
 import com.autoclicker.app.model.Step
@@ -202,7 +203,7 @@ class ScenarioRunner(
     private suspend fun findOnce(step: FindStep, tag: String): Match? {
         if (step.anchors.isEmpty()) return pickMatch(device.findAll(step.targets), step.pick)
         return device.withFrame { f ->
-            val anchors = f.find(step.anchors).sortedWith(compareBy<Match> { it.y }.thenBy { it.x })
+            val anchors = orderMatches(f.find(step.anchors), if (step.pick == Pick.LEFTMOST) Pick.LEFTMOST else Pick.TOPMOST)
             var checked = 0
             for (a in anchors) {
                 checked++

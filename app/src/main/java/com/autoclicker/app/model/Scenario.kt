@@ -17,6 +17,9 @@ data class Scenario(
     val loop: Int = 1,
     /** 한 반복에서 이미지가 하나도 안 잡히는 일이 연속 N번이면 자동 정지. 0 = 사용 안 함. */
     val maxFailedIterations: Int = 3,
+    /** 대상 앱 (화면 지정/테스트 때 이 앱을 앞으로 불러옴) */
+    val targetPackage: String? = null,
+    val targetLabel: String? = null,
     /** 모든 단계 실행 전 기본 대기 (단계 사이 간격) */
     val stepGapMs: Long = 300,
     val humanize: Humanize = Humanize(),

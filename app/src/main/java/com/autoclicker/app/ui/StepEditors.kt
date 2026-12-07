@@ -175,16 +175,17 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
         Button({ a.pick(PickMode.RECT, PickPurpose.NewTarget(st.id)) }, Modifier.fillMaxWidth()) {
             Text(if (st.targets.isEmpty()) "📷 이미지 캡처" else "📷 이미지 추가 (여러 개 중 하나 찾기)")
         }
-        if (st.targets.size > 1) {
-            Dropdown(
-                "여러 개가 보일 때",
-                listOf(
-                    Pick.PRIORITY to "목록 순서 우선 (1번부터)",
-                    Pick.LEFTMOST to "가장 왼쪽", Pick.TOPMOST to "가장 위쪽", Pick.BEST to "가장 비슷한 것",
-                ),
-                st.pick,
-            ) { p -> vm.edit<FindStep>(st.id) { it.copy(pick = p) } }
-        }
+        Dropdown(
+            "여러 개 보일 때 클릭할 것 (스캔 순서)",
+            listOf(
+                Pick.TOPMOST to "위 → 아래 스캔 (같은 줄은 왼쪽부터)",
+                Pick.LEFTMOST to "왼쪽 → 오른쪽 스캔 (같은 열은 위부터)",
+                Pick.BEST to "가장 비슷한 것",
+                Pick.PRIORITY to "이미지 목록 순서 (1번 이미지 우선)",
+            ),
+            st.pick,
+        ) { p -> vm.edit<FindStep>(st.id) { it.copy(pick = p) } }
+        Text("화면을 나눠서 여러 번 찾을 필요 없이, 스캔 순서로 첫 번째 것을 클릭해", style = MaterialTheme.typography.bodySmall)
     }
 
     Section("인식 성공 시") {
@@ -362,28 +363,33 @@ private fun AppEditor(vm: EditorViewModel, st: AppStep) {
         Text(if (st.packageName.isBlank()) "선택 안 됨" else "${st.label} (${st.packageName})")
         Button({ open = true }, Modifier.fillMaxWidth()) { Text("앱 고르기") }
     }
-    if (open) {
-        val apps = remember {
-            val pm = ctx.packageManager
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
-                .distinctBy { it.second }.sortedBy { it.first }
-        }
-        AlertDialog(
-            onDismissRequest = { open = false },
-            confirmButton = { TextButton({ open = false }) { Text("닫기") } },
-            title = { Text("앱 선택") },
-            text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(apps) { (label, pkg) ->
-                        Text(label, Modifier.fillMaxWidth().clickable {
-                            vm.edit<AppStep>(st.id) { it.copy(packageName = pkg, label = label) }; open = false
-                        }.padding(vertical = 10.dp))
-                    }
-                }
-            },
-        )
+    if (open) AppPickerDialog({ open = false }) { label, pkg ->
+        vm.edit<AppStep>(st.id) { it.copy(packageName = pkg, label = label) }
     }
+}
+
+@Composable
+fun AppPickerDialog(onDismiss: () -> Unit, onPick: (label: String, pkg: String) -> Unit) {
+    val ctx = LocalContext.current
+    val apps = remember {
+        val pm = ctx.packageManager
+        pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+            .filter { it.second != ctx.packageName }
+            .distinctBy { it.second }.sortedBy { it.first }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = { TextButton(onDismiss) { Text("닫기") } },
+        title = { Text("앱 선택") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(apps) { (label, pkg) ->
+                    Text(label, Modifier.fillMaxWidth().clickable { onPick(label, pkg); onDismiss() }.padding(vertical = 10.dp))
+                }
+            }
+        },
+    )
 }
 
 /** 접힌 상태에서 보여줄 한 줄 요약 */

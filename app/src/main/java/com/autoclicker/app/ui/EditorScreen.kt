@@ -125,7 +125,16 @@ fun EditorScreen(
                 Section("액션 추가") {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         StepKind.entries.forEach { k ->
-                            OutlinedButton({ vm.addStep(k) }) { Text("+ ${k.label}") }
+                            OutlinedButton({
+                                val id = vm.addStep(k)
+                                // 위치/이미지가 필요한 액션은 추가하자마자 화면 지정으로
+                                when (k) {
+                                    StepKind.CLICK -> onPick(PickMode.POINT, PickPurpose.ClickPoint(id))
+                                    StepKind.SWIPE -> onPick(PickMode.LINE, PickPurpose.SwipeLine(id))
+                                    StepKind.FIND -> onPick(PickMode.RECT, PickPurpose.NewTarget(id))
+                                    else -> {}
+                                }
+                            }) { Text("+ ${k.label}") }
                         }
                         OutlinedButton({ vm.addAnchorFind() }) { Text("+ 기준 이미지 옆 찾기") }
                     }
@@ -161,6 +170,7 @@ private fun ScenarioSettings(vm: EditorViewModel) {
         Text("연속 실패: 한 반복 동안 이미지를 하나도 못 찾은 경우. 0 = 정지 안 함", style = MaterialTheme.typography.bodySmall)
         SecondsField("단계 사이 기본 간격", s.stepGapMs, { ms -> vm.update { it.copy(stepGapMs = ms) } }, Modifier.fillMaxWidth())
         Text("모든 단계 실행 전에 이만큼 기다려. 단계별 '실행 전 대기'는 여기에 더해져.", style = MaterialTheme.typography.bodySmall)
+        TargetAppRow(vm)
         SwitchRow("사람처럼 (시간·위치 무작위 편차)", s.humanize.enabled) { e ->
             vm.update { it.copy(humanize = it.humanize.copy(enabled = e)) }
         }
@@ -181,6 +191,25 @@ private fun ScenarioSettings(vm: EditorViewModel) {
                 Text("예: 5초 지연 + 시간 편차 15% → 4.25~5.75초", style = MaterialTheme.typography.bodySmall)
             }
         }
+    }
+}
+
+@Composable
+private fun TargetAppRow(vm: EditorViewModel) {
+    val s = vm.scenario.collectAsState().value ?: return
+    val last by com.autoclicker.app.service.ClickerService.lastApp.collectAsState()
+    var picker by remember { mutableStateOf(false) }
+    Text("대상 앱: ${s.targetLabel ?: "지정 안 됨"}", fontWeight = FontWeight.SemiBold)
+    Text("화면 지정·테스트를 누르면 이 앱이 자동으로 열려", style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton({ picker = true }) { Text("앱 고르기") }
+        last?.let { (pkg, label) ->
+            if (pkg != s.targetPackage)
+                OutlinedButton({ vm.update { it.copy(targetPackage = pkg, targetLabel = label) } }) { Text("방금 쓴 앱: $label") }
+        }
+    }
+    if (picker) AppPickerDialog({ picker = false }) { label, pkg ->
+        vm.update { it.copy(targetPackage = pkg, targetLabel = label) }
     }
 }
 

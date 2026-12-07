@@ -40,7 +40,7 @@ class TemplateMatcher(private val dir: File) {
         }
     }
 
-    fun findAll(frame: Frame, targets: List<Target>, maxPerTarget: Int = 10): List<Match> {
+    fun findAll(frame: Frame, targets: List<Target>, maxPerTarget: Int = 30): List<Match> {
         val out = ArrayList<Match>()
         targets.forEachIndexed { i, t -> out += findOne(frame, t, i, maxPerTarget, t.threshold) }
         return out

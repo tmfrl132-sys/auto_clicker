@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
         val d = vm.dir ?: return
         val s = service() ?: return
         s.startPick(PickRequest(d, mode, purpose))
-        moveTaskToBack(true)
+        goToTarget()
     }
 
     private fun test(number: Int, step: Step) {
@@ -83,7 +83,19 @@ class MainActivity : ComponentActivity() {
         val sc = vm.scenario.value ?: return
         val s = service() ?: return
         s.startTest(TestRequest(d, number, step, sc.humanize))
-        moveTaskToBack(true)
+        goToTarget()
+    }
+
+    /** 대상 앱을 앞으로 불러옴. 모르면 이 앱만 뒤로 보냄 */
+    private fun goToTarget() {
+        val pkg = vm.scenario.value?.targetPackage ?: ClickerService.lastApp.value?.first
+        val i = pkg?.let { packageManager.getLaunchIntentForPackage(it) }
+        if (i != null) {
+            startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else {
+            moveTaskToBack(true)
+            toast("대상 앱을 직접 열어줘 (전체 설정에서 대상 앱을 지정하면 자동으로 열려)")
+        }
     }
 
     private fun toast(m: String) = Toast.makeText(this, m, Toast.LENGTH_SHORT).show()

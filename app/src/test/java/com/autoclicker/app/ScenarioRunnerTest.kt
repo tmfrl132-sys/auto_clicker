@@ -317,4 +317,35 @@ class ScenarioRunnerTest {
             Match(0, 60, 600, 150, 150, 0.9), null, Target("x"), com.autoclicker.app.model.Relation.RIGHT, 1000, 2000)
         assertEquals(listOf(0.21f, 0.2625f, 1f, 0.4125f), roi)
     }
+
+    @Test fun scanTopToBottomToleratesFewPixelOffsets() {
+        // 같은 줄(높이 80)의 두 버튼: 오른쪽 것이 3px 위에 있어도 왼쪽 것이 먼저
+        val ms = listOf(
+            Match(0, 700, 597, 180, 80, 0.95), // 1줄 오른쪽 (살짝 위)
+            Match(0, 100, 600, 180, 80, 0.95), // 1줄 왼쪽
+            Match(0, 100, 900, 180, 80, 0.99), // 2줄
+        )
+        val o = com.autoclicker.app.engine.orderMatches(ms, Pick.TOPMOST)
+        assertEquals(listOf(100 to 600, 700 to 597, 100 to 900), o.map { it.x to it.y })
+    }
+
+    @Test fun scanLeftToRight() {
+        val ms = listOf(
+            Match(0, 702, 100, 180, 80, 0.95),
+            Match(0, 700, 900, 180, 80, 0.95),
+            Match(0, 100, 1500, 180, 80, 0.95),
+        )
+        val o = com.autoclicker.app.engine.orderMatches(ms, Pick.LEFTMOST)
+        assertEquals(listOf(100 to 1500, 702 to 100, 700 to 900), o.map { it.x to it.y })
+    }
+
+    @Test fun singleFindStepReplacesSplitRoi() = runTest {
+        // 화면을 반씩 나눈 두 단계 대신, 한 단계 + 왼→오 스캔으로 왼쪽 것부터 클릭
+        val dev = FakeDevice().apply {
+            items = listOf(FakeDevice.Item("instant2.png", 700, 500), FakeDevice.Item("instant2.png", 100, 520))
+        }
+        val step = FindStep("a", targets = listOf(Target("instant2.png")), pick = Pick.LEFTMOST, delayAfterMs = 0)
+        ScenarioRunner(dev).runSingle(step, Humanize(enabled = false))
+        assertEquals(listOf(150 to 550), dev.taps)
+    }
 }
