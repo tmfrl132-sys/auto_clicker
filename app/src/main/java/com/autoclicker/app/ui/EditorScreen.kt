@@ -158,6 +158,8 @@ private fun ScenarioSettings(vm: EditorViewModel) {
                 { v -> vm.update { it.copy(maxFailedIterations = v) } }, Modifier.weight(1f), "회")
         }
         Text("연속 실패: 한 반복 동안 이미지를 하나도 못 찾은 경우. 0 = 정지 안 함", style = MaterialTheme.typography.bodySmall)
+        SecondsField("단계 사이 기본 간격", s.stepGapMs, { ms -> vm.update { it.copy(stepGapMs = ms) } }, Modifier.fillMaxWidth())
+        Text("모든 단계 실행 전에 이만큼 기다려. 단계별 '실행 전 대기'는 여기에 더해져.", style = MaterialTheme.typography.bodySmall)
         SwitchRow("사람처럼 (시간·위치 무작위 편차)", s.humanize.enabled) { e ->
             vm.update { it.copy(humanize = it.humanize.copy(enabled = e)) }
         }
@@ -204,7 +206,10 @@ private fun StepCard(
             ) { Text("${i + 1}", fontWeight = FontWeight.Bold) }
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(st.title(), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sum = summary(st)
+                val sum = listOfNotNull(
+                    summary(st).ifEmpty { null },
+                    if (st.delayBeforeMs > 0) "⏱ +${"%.1f".format(st.delayBeforeMs / 1000.0)}초 후 실행" else null,
+                ).joinToString(" · ")
                 if (sum.isNotEmpty()) Text(sum, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(links(st, i, steps), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
             }

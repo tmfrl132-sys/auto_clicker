@@ -64,7 +64,9 @@ class ScenarioRunner(
                     return RunResult.Stopped(iteration, "한 반복에서 ${maxStepsPerIteration}단계 초과 (순환 링크 확인)")
 
                 val step = s.steps[pos]
-                val (target, found) = execute(step, h, "$iterLabel · ${pos + 1}. ")
+                val prefix = "$iterLabel · ${pos + 1}. "
+                waitBefore(s.stepGapMs + step.delayBeforeMs, h, "$prefix${step.title()}")
+                val (target, found) = execute(step, h, prefix)
                 if (found) foundInIteration++
 
                 pos = when (target) {
@@ -84,8 +86,19 @@ class ScenarioRunner(
     }
 
     /** 단계 하나만 실행 (편집 화면의 ▶ 테스트용). @return 찾음 여부 */
-    suspend fun runSingle(step: Step, humanize: Humanize): Boolean =
-        execute(step, Humanizer(humanize, random), "").second
+    suspend fun runSingle(step: Step, humanize: Humanize): Boolean {
+        val h = Humanizer(humanize, random)
+        waitBefore(step.delayBeforeMs, h, step.title())
+        return execute(step, h, "").second
+    }
+
+    /** 단계 실행 전 대기. 0.3초 이상이면 진행 상황에 표시 */
+    private suspend fun waitBefore(ms: Long, h: Humanizer, tag: String) {
+        if (ms <= 0) return
+        val d = h.delay(ms)
+        if (d >= 300) log("$tag: ${"%.1f".format(d / 1000.0)}초 후 실행")
+        delay(d)
+    }
 
     /** @return (다음 단계 id, find 성공 여부) */
     private suspend fun execute(step: Step, h: Humanizer, prefix: String): Pair<String?, Boolean> {

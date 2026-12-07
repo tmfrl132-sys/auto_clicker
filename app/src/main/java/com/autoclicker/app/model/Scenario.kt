@@ -17,6 +17,8 @@ data class Scenario(
     val loop: Int = 1,
     /** 한 반복에서 이미지가 하나도 안 잡히는 일이 연속 N번이면 자동 정지. 0 = 사용 안 함. */
     val maxFailedIterations: Int = 3,
+    /** 모든 단계 실행 전 기본 대기 (단계 사이 간격) */
+    val stepGapMs: Long = 300,
     val humanize: Humanize = Humanize(),
     val steps: List<Step> = emptyList(),
 )
@@ -79,6 +81,8 @@ sealed class Step {
     abstract val next: String?
     /** 액션 수행 후 대기 ms (humanize 편차 적용) */
     abstract val delayAfterMs: Long
+    /** 이 단계 실행 전 추가 대기 ms (기본 간격에 더해짐) */
+    abstract val delayBeforeMs: Long
 }
 
 @Serializable
@@ -86,6 +90,7 @@ sealed class Step {
 data class FindStep(
     override val id: String,
     override val name: String = "",
+    override val delayBeforeMs: Long = 0,
     val targets: List<Target> = emptyList(),
     val pick: Pick = Pick.PRIORITY,
     /** 찾으면 클릭할지 */
@@ -110,6 +115,7 @@ data class FindStep(
 data class ClickStep(
     override val id: String,
     override val name: String = "",
+    override val delayBeforeMs: Long = 0,
     val x: Int = 540,
     val y: Int = 1200,
     val type: ClickType = ClickType.TAP,
@@ -125,6 +131,7 @@ data class ClickStep(
 data class SwipeStep(
     override val id: String,
     override val name: String = "",
+    override val delayBeforeMs: Long = 0,
     val from: List<Int> = listOf(540, 1600),
     val to: List<Int> = listOf(540, 800),
     val durationMs: Long = 300,
@@ -137,6 +144,7 @@ data class SwipeStep(
 data class DelayStep(
     override val id: String,
     override val name: String = "",
+    override val delayBeforeMs: Long = 0,
     val ms: Long = 1000,
     /** 값 있으면 ms ~ maxMs 사이 무작위 (기간설정) */
     val maxMs: Long? = null,
@@ -150,6 +158,7 @@ data class DelayStep(
 data class GlobalStep(
     override val id: String,
     override val name: String = "",
+    override val delayBeforeMs: Long = 0,
     val action: GlobalKind = GlobalKind.BACK,
     override val next: String? = null,
     override val delayAfterMs: Long = 500,
@@ -160,6 +169,7 @@ data class GlobalStep(
 data class AppStep(
     override val id: String,
     override val name: String = "",
+    override val delayBeforeMs: Long = 0,
     val packageName: String = "",
     val label: String = "",
     override val next: String? = null,
@@ -182,15 +192,19 @@ fun Step.typeLabel(): String = when (this) {
 fun Step.title(): String = name.ifBlank { typeLabel() }
 
 /** 이름/다음/딜레이 공통 변경 */
-fun Step.withCommon(name: String = this.name, next: String? = this.next, delayAfterMs: Long = this.delayAfterMs): Step =
-    when (this) {
-        is FindStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs)
-        is ClickStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs)
-        is SwipeStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs)
-        is DelayStep -> copy(name = name, next = next)
-        is GlobalStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs)
-        is AppStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs)
-    }
+fun Step.withCommon(
+    name: String = this.name,
+    next: String? = this.next,
+    delayAfterMs: Long = this.delayAfterMs,
+    delayBeforeMs: Long = this.delayBeforeMs,
+): Step = when (this) {
+    is FindStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs, delayBeforeMs = delayBeforeMs)
+    is ClickStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs, delayBeforeMs = delayBeforeMs)
+    is SwipeStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs, delayBeforeMs = delayBeforeMs)
+    is DelayStep -> copy(name = name, next = next, delayBeforeMs = delayBeforeMs)
+    is GlobalStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs, delayBeforeMs = delayBeforeMs)
+    is AppStep -> copy(name = name, next = next, delayAfterMs = delayAfterMs, delayBeforeMs = delayBeforeMs)
+}
 
 fun Step.withId(newId: String): Step = when (this) {
     is FindStep -> copy(id = newId)
@@ -223,6 +237,7 @@ object ScenarioJson {
         val errs = mutableListOf<String>()
         if (s.steps.isEmpty()) errs += "단계가 하나도 없음"
         if (s.loop < 0) errs += "반복 횟수는 0 이상"
+        if (s.stepGapMs < 0) errs += "단계 사이 간격은 0 이상"
         val ids = s.steps.map { it.id }
         ids.groupBy { it }.filter { it.value.size > 1 }.keys.forEach { errs += "중복 id: $it" }
         val num = ids.withIndex().associate { it.value to it.index + 1 }

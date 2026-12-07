@@ -35,6 +35,7 @@
   "name": "이름",
   "loop": 50,                 // 0 = 무한
   "maxFailedIterations": 3,   // 이미지가 하나도 안 잡힌 반복이 연속 N번이면 정지
+  "stepGapMs": 300,           // 모든 단계 실행 전 기본 대기
   "humanize": { "enabled": true, "delayJitterPct": 15, "clickSpreadPct": 30,
                 "fixedJitterPx": 6, "pressMinMs": 40, "pressMaxMs": 110 },
   "steps": [ ... ]
@@ -50,7 +51,7 @@
 | `global` | `action`: BACK/HOME/RECENTS/NOTIFICATIONS | 시스템 동작 |
 | `app` | `packageName` | 앱 실행 |
 
-- 공통: `id`, `name`, `next`(생략 = 목록상 다음, `LOOP` = 이번 반복 종료, `STOP` = 종료), `delayAfterMs`
+- 공통: `id`, `name`, `delayBeforeMs`(실행 전 추가 대기), `next`(생략 = 목록상 다음, `LOOP` = 이번 반복 종료, `STOP` = 종료), `delayAfterMs`
 - target: `image`, `roi`[l,t,r,b] (0~1 비율), `threshold`(기본 0.9), `color`(기본 true)
 - pick: `PRIORITY`(targets 순서 우선), `BEST`, `LEFTMOST`, `TOPMOST`
 

@@ -69,6 +69,8 @@ fun StepEditor(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         TextInput("이름 (비우면 기본 이름)", step.name, { n -> vm.updateStep(step.id) { it.withCommon(name = n) } })
+        SecondsField("실행 전 대기 (기본 간격에 추가)", step.delayBeforeMs,
+            { ms -> vm.updateStep(step.id) { it.withCommon(delayBeforeMs = ms) } }, Modifier.fillMaxWidth())
         when (step) {
             is FindStep -> FindEditor(vm, step, index, steps, dir, actions)
             is ClickStep -> ClickEditor(vm, step, actions)

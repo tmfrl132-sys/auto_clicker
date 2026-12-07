@@ -14,6 +14,8 @@ import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.GlobalKind
 import com.autoclicker.app.model.Scenario
 import com.autoclicker.app.model.unlink
+import com.autoclicker.app.model.withCommon
+import com.autoclicker.app.model.GlobalStep
 import com.autoclicker.app.model.Humanize
 import com.autoclicker.app.model.Pick
 import com.autoclicker.app.model.ScenarioJson
@@ -51,7 +53,7 @@ class ScenarioRunnerTest {
         ScenarioJson.parse(File("../samples/$name/scenario.json").readText())
 
     private fun noJitter(s: com.autoclicker.app.model.Scenario) =
-        s.copy(humanize = Humanize(enabled = false))
+        s.copy(humanize = Humanize(enabled = false), stepGapMs = 0)
 
     @Test fun samplesAreValid() {
         for (n in listOf("2won", "2won_improved")) {
@@ -205,5 +207,28 @@ class ScenarioRunnerTest {
     @Test fun roundTripJson() {
         val s = sample("2won_improved")
         assertEquals(s, ScenarioJson.parse(ScenarioJson.encode(s)))
+    }
+
+    @Test fun stepGapAndDelayBeforeApplied() = runTest {
+        val dev = FakeDevice().apply { screen = mapOf("2won_get.png" to listOf(300), "2won_yellow.png" to listOf(500)) }
+        val base = noJitter(sample("2won")).copy(loop = 1)
+        // 실행되는 단계: s1(실패) s2 s6 s7 s8 s9 = 6개 → 간격 500 × 6 = 3000 추가
+        val withGap = base.copy(stepGapMs = 500, steps = base.steps.map {
+            if (it.id == "s8") it.withCommon(delayBeforeMs = 1000) else it
+        })
+        ScenarioRunner(dev).run(withGap)
+        assertEquals(7600 + 3000 + 1000, currentTime)
+    }
+
+    @Test fun failedFindStillWaitsGap() = runTest {
+        val s = Scenario("t", loop = 1, stepGapMs = 500, maxFailedIterations = 0, humanize = Humanize(enabled = false),
+            steps = listOf(FindStep("a", targets = listOf(Target("x.png"))), FindStep("b", targets = listOf(Target("y.png")))))
+        ScenarioRunner(FakeDevice()).run(s)
+        assertEquals(1000, currentTime) // 둘 다 실패해도 단계마다 0.5초
+    }
+
+    @Test fun singleTestHonorsDelayBefore() = runTest {
+        ScenarioRunner(FakeDevice()).runSingle(GlobalStep("g", delayBeforeMs = 700, delayAfterMs = 0), Humanize(enabled = false))
+        assertEquals(700, currentTime)
     }
 }
