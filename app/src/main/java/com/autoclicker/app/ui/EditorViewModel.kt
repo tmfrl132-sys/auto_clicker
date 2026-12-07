@@ -20,7 +20,11 @@ import com.autoclicker.app.service.PickBus
 import com.autoclicker.app.service.PickData
 import com.autoclicker.app.service.PickPurpose
 import com.autoclicker.app.service.PickResult
+import com.autoclicker.app.storage.LibraryRepository
 import com.autoclicker.app.storage.ScenarioRepository
+import com.autoclicker.app.model.Library
+import com.autoclicker.app.model.LIB_PREFIX
+import com.autoclicker.app.model.libRef
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -34,6 +38,39 @@ enum class StepKind(val label: String) {
 class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
     val repo = ScenarioRepository(app)
+    val libRepo = LibraryRepository(app)
+
+    private val _library = MutableStateFlow(libRepo.load())
+    val library: StateFlow<Library> = _library
+
+    fun reloadLibrary() { _library.value = libRepo.load(); refreshErrors() }
+
+    fun updateLibrary(f: (Library) -> Library) { _library.value = libRepo.update(f); refreshErrors() }
+
+    /** 단계 이미지 파일 (보관함 참조 포함) */
+    fun imageFile(image: String): java.io.File = repo.imageFile(dir ?: "", image)
+
+    /** 번들 체크/해제 */
+    fun toggleBundle(stepId: String, bundleId: String, anchor: Boolean) = edit<FindStep>(stepId) { st ->
+        if (anchor) st.copy(anchorBundles = if (bundleId in st.anchorBundles) st.anchorBundles - bundleId else st.anchorBundles + bundleId)
+        else st.copy(targetBundles = if (bundleId in st.targetBundles) st.targetBundles - bundleId else st.targetBundles + bundleId)
+    }
+
+    /** 보관함 이미지를 단계에 개별 추가 */
+    fun addLibraryImages(stepId: String, files: List<String>, anchor: Boolean) = edit<FindStep>(stepId) { st ->
+        val lib = _library.value
+        val add = files.map { f -> Target(libRef(f), captured = lib.image(f)?.captured) }
+        if (anchor) st.copy(anchors = st.anchors + add.filter { a -> st.anchors.none { it.image == a.image } })
+        else st.copy(targets = st.targets + add.filter { a -> st.targets.none { it.image == a.image } })
+    }
+
+    /** 단계에 직접 캡처한 이미지를 보관함에 복사 */
+    fun saveToLibrary(t: Target, name: String): Boolean {
+        if (t.image.startsWith(LIB_PREFIX)) return false
+        val ok = libRepo.importFile(imageFile(t.image), name, t.captured) != null
+        reloadLibrary()
+        return ok
+    }
 
     private val _scenario = MutableStateFlow<Scenario?>(null)
     val scenario: StateFlow<Scenario?> = _scenario
@@ -173,6 +210,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
                         if (i == p.index) t.copy(image = data.imageFile, captured = data.ratio()) else t
                     })
                 }
+            PickPurpose.LibraryAdd -> {}
             is PickPurpose.RetrySwipe -> if (data is PickData.Line)
                 edit<FindStep>(p.stepId) { it.copy(retrySwipe = listOf(data.x1, data.y1, data.x2, data.y2)) }
             is PickPurpose.ClickPoint -> if (data is PickData.Point)
@@ -191,6 +229,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
             is PickPurpose.NewAnchor -> p.stepId
             is PickPurpose.ReplaceAnchor -> p.stepId
             is PickPurpose.RetrySwipe -> p.stepId
+            PickPurpose.LibraryAdd -> null
             is PickPurpose.SwipeLine -> p.stepId
         }
     }

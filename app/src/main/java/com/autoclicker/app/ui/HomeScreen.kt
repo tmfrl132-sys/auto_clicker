@@ -47,6 +47,7 @@ fun HomeScreen(
     refreshKey: Int,
     onEdit: (String) -> Unit,
     onImport: () -> Unit,
+    onLibrary: () -> Unit,
 ) {
     val ctx = LocalContext.current
     val state by ClickerService.state.collectAsState()
@@ -90,6 +91,9 @@ fun HomeScreen(
                     Button({ newDialog = true }, Modifier.weight(1f)) { Text("+ 새 시나리오") }
                     OutlinedButton(onImport, Modifier.weight(1f)) { Text("폴더 가져오기") }
                 }
+            }
+            item {
+                OutlinedButton(onLibrary, Modifier.fillMaxWidth()) { Text("🗂 이미지 보관함 · 번들") }
             }
             if (entries.isEmpty()) item { Text("시나리오가 없어. [+ 새 시나리오]로 만들어줘.") }
             items(entries, key = { it.dir }) { e ->

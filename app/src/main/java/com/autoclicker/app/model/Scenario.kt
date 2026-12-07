@@ -112,6 +112,10 @@ data class FindStep(
     val targets: List<Target> = emptyList(),
     /** 기준 이미지. 비어 있지 않으면 이걸 먼저 찾고, 그 주변(relation)에서만 targets 를 찾는다 */
     val anchors: List<Target> = emptyList(),
+    /** 체크한 번들 id (실행 시 targets 에 펼쳐짐) */
+    val targetBundles: List<String> = emptyList(),
+    /** 체크한 번들 id (실행 시 anchors 에 펼쳐짐) */
+    val anchorBundles: List<String> = emptyList(),
     val relation: Relation = Relation.RIGHT,
     /** true = 기준 이미지를 클릭, false = 찾은 이미지를 클릭 */
     val clickAnchor: Boolean = false,
@@ -280,7 +284,7 @@ object ScenarioJson {
             when (st) {
                 is FindStep -> {
                     checkRef(st, st.onNotFound)
-                    if (st.targets.isEmpty()) errs += "${where(st)}: 찾을 이미지가 없음"
+                    if (st.targets.isEmpty() && st.targetBundles.isEmpty()) errs += "${where(st)}: 찾을 이미지가 없음"
                     if (st.offset.size != 2) errs += "${where(st)}: offset 은 [dx, dy]"
                     if (st.clickAt != null && st.clickAt.size != 2) errs += "${where(st)}: 클릭 위치는 [x, y]"
                     if (st.retrySwipe != null && st.retrySwipe.size != 4) errs += "${where(st)}: 재시도 스와이프 좌표 잘못됨"

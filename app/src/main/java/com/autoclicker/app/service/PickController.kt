@@ -20,6 +20,7 @@ import com.autoclicker.app.model.Pick
 import com.autoclicker.app.engine.ScenarioRunner
 import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.title
+import com.autoclicker.app.storage.LibraryRepository
 import com.autoclicker.app.storage.ScenarioRepository
 import com.autoclicker.app.vision.TemplateMatcher
 import kotlinx.coroutines.CoroutineScope
@@ -60,8 +61,20 @@ class PickController(
 
     // ───────── 지정 (이미지/위치/스와이프/영역) ─────────
 
+    private var libraryAdded = 0
+
     fun startPick(req: PickRequest) {
+        if (req.purpose is PickPurpose.LibraryAdd) {
+            showToolbar(
+                (if (libraryAdded > 0) "보관함에 ${libraryAdded}개 저장됨\n" else "보관함에 이미지 모으기\n") +
+                    "대상 화면으로 이동한 뒤 [캡처]. 여러 개 연속으로 저장할 수 있어",
+                "캡처" to { capture(req) },
+                "완료" to { libraryAdded = 0; finish() },
+            )
+            return
+        }
         val what = when (req.purpose) {
+            is PickPurpose.LibraryAdd -> "보관함 이미지"
             is PickPurpose.NewTarget, is PickPurpose.ReplaceTarget -> "찾을 이미지"
             is PickPurpose.NewAnchor, is PickPurpose.ReplaceAnchor -> "기준 이미지"
             is PickPurpose.RetrySwipe -> "재시도 스와이프"
@@ -126,6 +139,10 @@ class PickController(
             info.text = hint + describe(pv, req.mode)
         }
         ok.setOnClickListener {
+            if (req.purpose is PickPurpose.LibraryAdd) {
+                if (saveToLibrary(pv, bmp)) { libraryAdded++; removeScreen(); startPick(req) }
+                return@setOnClickListener
+            }
             val data = buildResult(req, pv, bmp) ?: return@setOnClickListener
             PickBus.result.value = PickResult(req, data)
             finish()
@@ -150,6 +167,24 @@ class PickController(
         PickMode.LINE -> pv.line()?.let { (a, b) ->
             "\n(${a[0].roundToInt()}, ${a[1].roundToInt()}) → (${b[0].roundToInt()}, ${b[1].roundToInt()})"
         } ?: ""
+    }
+
+    /** 선택 영역을 잘라 보관함에 바로 저장 */
+    private fun saveToLibrary(pv: PickView, bmp: Bitmap): Boolean {
+        if (!pv.hasSelection()) return false
+        val r = pv.rectBmp() ?: return false
+        val l = floor(r.left).toInt().coerceIn(0, bmp.width - 1)
+        val t = floor(r.top).toInt().coerceIn(0, bmp.height - 1)
+        val rr = ceil(r.right).toInt().coerceIn(l + 1, bmp.width)
+        val bb = ceil(r.bottom).toInt().coerceIn(t + 1, bmp.height)
+        val lib = LibraryRepository(service)
+        val name = lib.newFileName()
+        val crop = Bitmap.createBitmap(bmp, l, t, rr - l, bb - t)
+        lib.imageFile(name).outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        crop.recycle()
+        val ratio = listOf(l.toFloat() / bmp.width, t.toFloat() / bmp.height, rr.toFloat() / bmp.width, bb.toFloat() / bmp.height)
+        lib.register(name, null, ratio)
+        return true
     }
 
     private fun buildResult(req: PickRequest, pv: PickView, bmp: Bitmap): PickData? {
@@ -193,7 +228,7 @@ class PickController(
         removeToolbar()
         scope.launch {
             delay(350)
-            val step = req.step
+            val step = LibraryRepository(service).resolveStep(req.step)
             val text = if (step is FindStep) findReport(req.scenarioDir, step) else {
                 runCatching { ScenarioRunner(service).runSingle(step, req.humanize); "실행 완료: ${step.title()}" }
                     .getOrElse { "실행 실패: ${it.message}" }
@@ -206,7 +241,8 @@ class PickController(
 
     private suspend fun findReport(dir: String, step: FindStep): String {
         val bmp = service.captureScreen() ?: return "캡처 실패"
-        val matcher = TemplateMatcher(ScenarioRepository(service).dir(dir))
+        val repo = ScenarioRepository(service)
+        val matcher = TemplateMatcher { repo.imageFile(dir, it) }
         val frame = TemplateMatcher.Frame(bmp)
         bmp.recycle()
         try {
@@ -307,6 +343,7 @@ class PickController(
     }
 
     fun finish() {
+        libraryAdded = 0
         removeToolbar(); removeScreen()
         onFinished()
     }

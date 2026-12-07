@@ -39,6 +39,10 @@ import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.GlobalKind
 import com.autoclicker.app.model.GlobalStep
 import com.autoclicker.app.model.Pick
+import com.autoclicker.app.model.LIB_PREFIX
+import com.autoclicker.app.model.Library
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.collectAsState
 import com.autoclicker.app.model.Relation
 import com.autoclicker.app.model.Step
 import com.autoclicker.app.model.SwipeStep
@@ -104,16 +108,19 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
 
     AnchorSection(vm, st, dir, a)
 
-    Section(if (st.anchors.isEmpty()) "찾을 이미지" else "찾을 이미지 (기준 이미지 옆에서 확인할 것)") {
-        if (st.targets.isEmpty()) Text("아래 버튼으로 대상 화면에서 버튼을 잘라 등록해줘", color = MaterialTheme.colorScheme.error)
+    Section(if (!st.anchorMode()) "찾을 이미지" else "찾을 이미지 (기준 이미지 옆에서 확인할 것)") {
+        if (st.targets.isEmpty() && st.targetBundles.isEmpty()) Text("아래 버튼으로 대상 화면에서 버튼을 잘라 등록해줘", color = MaterialTheme.colorScheme.error)
         st.targets.forEachIndexed { i, t ->
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${i + 1}. ", style = MaterialTheme.typography.titleSmall)
-                    Thumb(File(dir, t.image), Modifier.weight(1f, fill = false))
+                    Thumb(vm.imageFile(t.image), Modifier.weight(1f, fill = false))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton({ a.pick(PickMode.RECT, PickPurpose.ReplaceTarget(st.id, i)) }) { Text("다시 캡처") }
+                    if (!t.image.startsWith(LIB_PREFIX))
+                        OutlinedButton({ a.pick(PickMode.RECT, PickPurpose.ReplaceTarget(st.id, i)) }) { Text("다시 캡처") }
+                    else Text("보관함", style = MaterialTheme.typography.labelSmall)
+                    if (!t.image.startsWith(LIB_PREFIX)) SaveToLibraryButton(vm, t)
                     OutlinedButton({
                         vm.edit<FindStep>(st.id) { s -> s.copy(targets = s.targets.filterIndexed { k, _ -> k != i }) }
                     }) { Text("삭제") }
@@ -129,7 +136,7 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
                     onValueChange = { v -> setTarget(i) { it.copy(threshold = v.roundToInt() / 100.0) } },
                     valueRange = 60f..99f, steps = 38,
                 )
-                if (st.anchors.isNotEmpty()) {
+                if (st.anchorMode()) {
                     Text("검색 영역: 기준 이미지 위치로 자동 결정", style = MaterialTheme.typography.bodySmall)
                 } else {
                     val mode = when {
@@ -175,6 +182,7 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
         Button({ a.pick(PickMode.RECT, PickPurpose.NewTarget(st.id)) }, Modifier.fillMaxWidth()) {
             Text(if (st.targets.isEmpty()) "📷 이미지 캡처" else "📷 이미지 추가 (여러 개 중 하나 찾기)")
         }
+        LibraryPickers(vm, st, anchor = false)
         Dropdown(
             "여러 개 보일 때 클릭할 것 (스캔 순서)",
             listOf(
@@ -191,7 +199,7 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
     Section("인식 성공 시") {
         SwitchRow("클릭하기", st.click) { c -> vm.edit<FindStep>(st.id) { it.copy(click = c) } }
         if (st.click) {
-            if (st.anchors.isNotEmpty() && st.clickAt == null) {
+            if (st.anchorMode() && st.clickAt == null) {
                 RadioGroup(listOf(false to "찾은 이미지(예: 2원) 클릭", true to "기준 이미지(예: 아이콘) 클릭"), st.clickAnchor) { ca ->
                     vm.edit<FindStep>(st.id) { it.copy(clickAnchor = ca) }
                 }
@@ -242,9 +250,9 @@ private fun FindEditor(vm: EditorViewModel, st: FindStep, index: Int, steps: Lis
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AnchorSection(vm: EditorViewModel, st: FindStep, dir: File, a: EditorActions) {
-    var open by remember { mutableStateOf(st.anchors.isNotEmpty()) }
+    var open by remember { mutableStateOf(st.anchorMode()) }
     Section("기준 이미지 (선택)") {
-        if (!open && st.anchors.isEmpty()) {
+        if (!open && !st.anchorMode()) {
             Text("예: 쿠팡 아이콘을 먼저 찾고, 그 줄 오른쪽의 '2원'만 확인", style = MaterialTheme.typography.bodySmall)
             OutlinedButton({ open = true }, Modifier.fillMaxWidth()) { Text("기준 이미지 사용하기") }
             return@Section
@@ -254,10 +262,13 @@ private fun AnchorSection(vm: EditorViewModel, st: FindStep, dir: File, a: Edito
         st.anchors.forEachIndexed { i, t ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("기준${i + 1}")
-                Thumb(File(dir, t.image), Modifier.weight(1f, fill = false))
+                Thumb(vm.imageFile(t.image), Modifier.weight(1f, fill = false))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton({ a.pick(PickMode.RECT, PickPurpose.ReplaceAnchor(st.id, i)) }) { Text("다시 캡처") }
+                if (!t.image.startsWith(LIB_PREFIX)) {
+                    OutlinedButton({ a.pick(PickMode.RECT, PickPurpose.ReplaceAnchor(st.id, i)) }) { Text("다시 캡처") }
+                    SaveToLibraryButton(vm, t)
+                } else Text("보관함", style = MaterialTheme.typography.labelSmall)
                 OutlinedButton({ vm.edit<FindStep>(st.id) { s -> s.copy(anchors = s.anchors.filterIndexed { k, _ -> k != i }) } }) {
                     Text("삭제")
                 }
@@ -276,7 +287,8 @@ private fun AnchorSection(vm: EditorViewModel, st: FindStep, dir: File, a: Edito
         Button({ a.pick(PickMode.RECT, PickPurpose.NewAnchor(st.id)) }, Modifier.fillMaxWidth()) {
             Text(if (st.anchors.isEmpty()) "📷 기준 이미지 캡처 (예: 쿠팡 아이콘)" else "📷 기준 이미지 추가 (예: 하프클럽)")
         }
-        if (st.anchors.isNotEmpty()) {
+        LibraryPickers(vm, st, anchor = true)
+        if (st.anchorMode()) {
             Dropdown(
                 "찾을 이미지 위치",
                 listOf(
@@ -392,16 +404,78 @@ fun AppPickerDialog(onDismiss: () -> Unit, onPick: (label: String, pkg: String) 
     )
 }
 
+fun FindStep.anchorMode() = anchors.isNotEmpty() || anchorBundles.isNotEmpty()
+
+/** 번들 체크 칩 + 보관함 이미지 개별 선택 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LibraryPickers(vm: EditorViewModel, st: FindStep, anchor: Boolean) {
+    val lib by vm.library.collectAsState()
+    var pickImages by remember { mutableStateOf(false) }
+    val checked = if (anchor) st.anchorBundles else st.targetBundles
+    if (lib.bundles.isNotEmpty()) {
+        Text("번들 체크 (안의 이미지 전부 적용)", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            lib.bundles.forEach { b ->
+                FilterChip(b.id in checked, { vm.toggleBundle(st.id, b.id, anchor) }, { Text("${b.name} (${b.images.size})") })
+            }
+        }
+    }
+    if (lib.images.isNotEmpty()) {
+        OutlinedButton({ pickImages = true }, Modifier.fillMaxWidth()) { Text("🗂 보관함에서 이미지 고르기") }
+    } else if (lib.bundles.isEmpty()) {
+        Text("홈 > 이미지 보관함에 미리 캡처해두면 여기서 골라 쓸 수 있어", style = MaterialTheme.typography.bodySmall)
+    }
+    if (pickImages) LibraryImageDialog(vm, lib, { pickImages = false }) { files -> vm.addLibraryImages(st.id, files, anchor) }
+}
+
+@Composable
+fun LibraryImageDialog(vm: EditorViewModel, lib: Library, onDismiss: () -> Unit, onDone: (List<String>) -> Unit) {
+    var sel by remember { mutableStateOf(setOf<String>()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("보관함 이미지 선택") },
+        confirmButton = { TextButton({ onDone(sel.toList()); onDismiss() }, enabled = sel.isNotEmpty()) { Text("추가 (${sel.size})") } },
+        dismissButton = { TextButton(onDismiss) { Text("취소") } },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+                items(lib.images, key = { it.file }) { im ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { sel = if (im.file in sel) sel - im.file else sel + im.file }.padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(im.file in sel, { sel = if (im.file in sel) sel - im.file else sel + im.file })
+                        Thumb(vm.libRepo.imageFile(im.file), Modifier.weight(1f, fill = false))
+                        Text(" ${im.name}", Modifier.weight(1f), maxLines = 1)
+                    }
+                }
+            }
+        },
+    )
+}
+
 /** 접힌 상태에서 보여줄 한 줄 요약 */
 fun summary(step: Step): String = when (step) {
-    is FindStep -> if (step.targets.isEmpty()) "이미지 없음" else
-        (if (step.anchors.isNotEmpty()) "기준 ${step.anchors.size}개 옆 · " else "") +
+    is FindStep -> if (step.targets.isEmpty() && step.targetBundles.isEmpty()) "이미지 없음" else
+        (if (step.anchorMode()) "기준 ${step.anchors.size + step.anchorBundles.size}개(번들 포함) 옆 · " else "") +
+        (if (step.targetBundles.isNotEmpty()) "번들 ${step.targetBundles.size}개 + " else "") +
         (if (step.retrySwipe != null) "스와이프하며 " else "") +
-        "이미지 ${step.targets.size}개 · 유사도 ${(step.targets.minOf { it.threshold } * 100).roundToInt()}%" +
+        "이미지 ${step.targets.size}개" + (step.targets.minOfOrNull { it.threshold }?.let { " · 유사도 ${(it * 100).roundToInt()}%" } ?: "") +
             (if (!step.click) " · 클릭 안 함" else "") + (if (step.retries > 0) " · 재시도 ${step.retries}회" else "")
     is ClickStep -> "(${step.x}, ${step.y})" + (if (step.repeat > 1) " × ${step.repeat}" else "")
     is SwipeStep -> "(${step.from[0]}, ${step.from[1]}) → (${step.to[0]}, ${step.to[1]})"
     is DelayStep -> step.maxMs?.let { "%.1f ~ %.1f초".format(step.ms / 1000.0, it / 1000.0) } ?: "%.1f초".format(step.ms / 1000.0)
     is GlobalStep -> ""
     is AppStep -> step.label.ifBlank { "앱 미선택" }
+}
+
+/** 직접 캡처한 이미지를 보관함에 복사 (같은 이미지는 한 번만) */
+@Composable
+private fun SaveToLibraryButton(vm: EditorViewModel, t: Target) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    OutlinedButton({
+        val n = vm.library.value.images.size + 1
+        val ok = vm.saveToLibrary(t, "이미지 $n")
+        android.widget.Toast.makeText(ctx, if (ok) "보관함에 저장" else "이미 보관함에 있어", android.widget.Toast.LENGTH_SHORT).show()
+    }) { Text("보관함↓") }
 }

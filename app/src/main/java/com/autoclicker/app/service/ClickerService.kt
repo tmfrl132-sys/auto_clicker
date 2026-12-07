@@ -112,8 +112,8 @@ class ClickerService : AccessibilityService(), Device {
         val dir = repo.selected ?: run { report(false, "실행할 시나리오를 앱에서 선택해줘"); return }
         val errs = repo.check(dir)
         if (errs.isNotEmpty()) { report(false, "실행 불가: ${errs.first()}"); return }
-        val scenario = repo.load(dir)
-        matcher = TemplateMatcher(repo.dir(dir))
+        val scenario = repo.loadResolved(dir)
+        matcher = TemplateMatcher { repo.imageFile(dir, it) }
 
         job = scope.launch {
             report(true, "시작: ${scenario.name}")

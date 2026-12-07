@@ -47,8 +47,13 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(colorScheme = scheme) {
                 var editing by rememberSaveable { mutableStateOf<String?>(null) }
                 editing?.let { vm.open(it) }
-                if (editing == null) {
-                    HomeScreen(vm.repo, refreshKey, onEdit = { editing = it }, onImport = { pickFolder.launch(null) })
+                var library by rememberSaveable { mutableStateOf(false) }
+                if (library && editing == null) {
+                    BackHandler { library = false; refreshKey++ }
+                    LibraryScreen(vm, onBack = { library = false; refreshKey++ }, onCapture = ::captureToLibrary)
+                } else if (editing == null) {
+                    HomeScreen(vm.repo, refreshKey, onEdit = { editing = it }, onImport = { pickFolder.launch(null) },
+                        onLibrary = { vm.reloadLibrary(); library = true })
                 } else {
                     BackHandler { vm.close(); editing = null; refreshKey++ }
                     EditorScreen(
@@ -70,6 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshKey++
+        vm.reloadLibrary()
     }
 
     private fun service(): ClickerService? = ClickerService.instance.also {
@@ -88,6 +94,13 @@ class MainActivity : ComponentActivity() {
         val sc = vm.scenario.value ?: return
         val s = service() ?: return
         s.startTest(TestRequest(d, number, step, sc.humanize))
+        goToTarget()
+    }
+
+    /** 보관함용 연속 캡처: 대상 앱 위에서 [캡처]를 계속 누르면 쌓인다 */
+    private fun captureToLibrary() {
+        val s = service() ?: return
+        s.startPick(PickRequest("", PickMode.RECT, PickPurpose.LibraryAdd))
         goToTarget()
     }
 

@@ -14,6 +14,8 @@ sealed class PickPurpose {
     data class Roi(val stepId: String, val index: Int) : PickPurpose()
     data class NewAnchor(val stepId: String) : PickPurpose()
     data class ReplaceAnchor(val stepId: String, val index: Int) : PickPurpose()
+    /** 보관함에 연속 캡처 (시나리오와 무관) */
+    data object LibraryAdd : PickPurpose()
     /** 못 찾았을 때 다시 찾기 전 스와이프 */
     data class RetrySwipe(val stepId: String) : PickPurpose()
     data class ClickPoint(val stepId: String) : PickPurpose()

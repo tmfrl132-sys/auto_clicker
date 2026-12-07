@@ -7,6 +7,9 @@ import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.Scenario
 import com.autoclicker.app.model.ScenarioJson
 import com.autoclicker.app.model.images
+import com.autoclicker.app.model.LIB_PREFIX
+import com.autoclicker.app.model.bundleProblems
+import com.autoclicker.app.model.resolveBundles
 import java.io.File
 
 data class ScenarioEntry(val dir: String, val name: String, val stepCount: Int, val errors: List<String>)
@@ -31,6 +34,15 @@ class ScenarioRepository(private val ctx: Context) {
     fun dir(name: String) = File(root, name)
 
     fun load(name: String): Scenario = ScenarioJson.parse(File(dir(name), FILE).readText())
+
+    private val library by lazy { LibraryRepository(ctx) }
+
+    /** 이미지 파일 위치: "lib:xxx" = 보관함, 그 외 = 시나리오 폴더 */
+    fun imageFile(dirName: String, image: String): File =
+        if (image.startsWith(LIB_PREFIX)) library.imageFile(image.removePrefix(LIB_PREFIX)) else File(dir(dirName), image)
+
+    /** 번들을 펼친 실행용 시나리오 */
+    fun loadResolved(name: String): Scenario = load(name).resolveBundles(library.load())
 
     fun save(dirName: String, s: Scenario) {
         val d = dir(dirName).apply { mkdirs() }
@@ -64,12 +76,14 @@ class ScenarioRepository(private val ctx: Context) {
 
     /** 실행 가능 여부: JSON 구조 오류 + 이미지 누락 */
     fun check(name: String): List<String> {
-        val s = runCatching { load(name) }.getOrElse { return listOf("파일 읽기 실패: ${it.message}") }
-        val errs = ScenarioJson.validate(s).toMutableList()
-        val d = dir(name)
-        s.images().filter { !File(d, it).exists() }.forEach { errs += "이미지 파일 없음: $it" }
+        val raw = runCatching { load(name) }.getOrElse { return listOf("파일 읽기 실패: ${it.message}") }
+        val lib = library.load()
+        val s = raw.resolveBundles(lib)
+        val errs = (ScenarioJson.validate(s) + raw.bundleProblems(lib)).toMutableList()
+        s.images().filter { !imageFile(name, it).exists() }.forEach { errs += "이미지 파일 없음: $it" }
         return errs
     }
+
 
     /** 사용자가 지운/교체한 이미지 파일 삭제 (앱이 만든 img_*.png 만) */
     fun deleteImages(dirName: String, names: Collection<String>) {

@@ -18,7 +18,7 @@ import java.io.File
  * - 템플릿은 시나리오 폴더에서 1회 로드 후 캐시.
  * - 한 화면에서 같은 템플릿이 여러 번 나오면 모두 반환 (주변 억제 방식).
  */
-class TemplateMatcher(private val dir: File) {
+class TemplateMatcher(private val resolve: (String) -> File) {
 
     private val rgbCache = HashMap<String, Mat>()
     private val grayCache = HashMap<String, Mat>()
@@ -92,7 +92,7 @@ class TemplateMatcher(private val dir: File) {
     private fun template(name: String, color: Boolean): Mat? {
         val cache = if (color) rgbCache else grayCache
         cache[name]?.let { return it }
-        val f = File(dir, name)
+        val f = resolve(name)
         if (!f.exists()) return null
         val bmp = BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply {
             inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -108,7 +108,7 @@ class TemplateMatcher(private val dir: File) {
         return m
     }
 
-    fun missingImages(names: Collection<String>): List<String> = names.filter { !File(dir, it).exists() }
+    fun missingImages(names: Collection<String>): List<String> = names.filter { !resolve(it).exists() }
 
     fun release() {
         rgbCache.values.forEach { it.release() }
