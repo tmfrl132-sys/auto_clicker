@@ -145,6 +145,11 @@ class ClickerService : AccessibilityService(), Device {
         scope.launch(Dispatchers.Main) { overlay?.setStatus(running, msg) }
     }
 
+    /** 앱에서 시나리오 선택이 바뀌었을 수 있으니 오버레이 글자 갱신 */
+    fun refreshOverlay() {
+        if (!isRunning) overlay?.setStatus(false, "준비됨")
+    }
+
     // ───────── 편집 지원 ─────────
 
     fun startPick(req: PickRequest) {

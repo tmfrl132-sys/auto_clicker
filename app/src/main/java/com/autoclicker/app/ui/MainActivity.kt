@@ -62,6 +62,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onPause() {
+        super.onPause()
+        ClickerService.instance?.refreshOverlay()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshKey++
