@@ -1,0 +1,25 @@
+{
+  "name": "2원 받기 (Image Clicker 링크맵 그대로)",
+  "loop": 50,
+  "maxFailedIterations": 3,
+  "humanize": { "enabled": true, "delayJitterPct": 15, "clickSpreadPct": 30, "fixedJitterPx": 6, "pressMinMs": 40, "pressMaxMs": 110 },
+  "steps": [
+    { "type": "find", "id": "s1", "targets": [ { "image": "mission.png" } ],
+      "next": "s2", "onNotFound": "s2" },
+
+    { "type": "find", "id": "s2", "targets": [ { "image": "2won_get.png" } ],
+      "next": "s6", "onNotFound": "s3" },
+    { "type": "find", "id": "s3", "targets": [ { "image": "instant2.png", "roi": [0.0, 0.0, 0.5, 1.0] } ],
+      "next": "s6", "onNotFound": "s4" },
+    { "type": "find", "id": "s4", "targets": [ { "image": "2won_timer.png" } ],
+      "next": "s6", "onNotFound": "s5" },
+    { "type": "find", "id": "s5", "targets": [ { "image": "instant2.png", "roi": [0.5, 0.0, 1.0, 1.0] } ],
+      "next": "s6", "onNotFound": "s8" },
+
+    { "type": "find", "id": "s6", "targets": [ { "image": "2won_yellow.png" } ],
+      "next": "s7", "onNotFound": "s8" },
+    { "type": "delay", "id": "s7", "ms": 6000 },
+    { "type": "global", "id": "s8", "action": "BACK", "delayAfterMs": 500 },
+    { "type": "global", "id": "s9", "action": "BACK", "delayAfterMs": 500, "next": "LOOP" }
+  ]
+}

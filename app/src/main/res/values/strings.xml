@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">오토클리커</string>
+    <string name="service_label">오토클리커 실행 서비스</string>
+    <string name="service_desc">화면을 캡처해 이미지를 찾고, 시나리오에 따라 탭·스와이프·뒤로가기를 수행합니다.</string>
+</resources>

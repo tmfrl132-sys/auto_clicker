@@ -1,0 +1,25 @@
+{
+  "name": "2원 받기 (개선판: 후보 동시 검색)",
+  "loop": 50,
+  "maxFailedIterations": 3,
+  "humanize": { "enabled": true, "delayJitterPct": 15, "clickSpreadPct": 30, "fixedJitterPx": 6, "pressMinMs": 40, "pressMaxMs": 110 },
+  "steps": [
+    { "type": "find", "id": "enter", "targets": [ { "image": "mission.png" } ],
+      "next": "pick", "onNotFound": "pick" },
+
+    { "type": "find", "id": "pick", "pick": "PRIORITY",
+      "targets": [
+        { "image": "2won_get.png" },
+        { "image": "instant2.png", "roi": [0.0, 0.0, 0.5, 1.0] },
+        { "image": "2won_timer.png" },
+        { "image": "instant2.png", "roi": [0.5, 0.0, 1.0, 1.0] }
+      ],
+      "next": "yellow", "onNotFound": "back1" },
+
+    { "type": "find", "id": "yellow", "targets": [ { "image": "2won_yellow.png" } ],
+      "timeoutMs": 1500, "next": "wait", "onNotFound": "back1" },
+    { "type": "delay", "id": "wait", "ms": 6000 },
+    { "type": "global", "id": "back1", "action": "BACK", "delayAfterMs": 500 },
+    { "type": "global", "id": "back2", "action": "BACK", "delayAfterMs": 500, "next": "LOOP" }
+  ]
+}
