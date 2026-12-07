@@ -24,6 +24,7 @@ interface Device {
     suspend fun tap(x: Int, y: Int, pressMs: Long)
     suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long)
     suspend fun global(kind: GlobalKind)
+    suspend fun openApp(packageName: String): Boolean
 }
 
 fun pickMatch(candidates: List<Match>, pick: Pick): Match? {

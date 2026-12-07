@@ -6,7 +6,14 @@ import com.autoclicker.app.engine.Match
 import com.autoclicker.app.engine.RunResult
 import com.autoclicker.app.engine.ScenarioRunner
 import com.autoclicker.app.engine.pickMatch
+import com.autoclicker.app.model.AppStep
+import com.autoclicker.app.model.ClickStep
+import com.autoclicker.app.model.ClickType
+import com.autoclicker.app.model.DelayStep
+import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.GlobalKind
+import com.autoclicker.app.model.Scenario
+import com.autoclicker.app.model.unlink
 import com.autoclicker.app.model.Humanize
 import com.autoclicker.app.model.Pick
 import com.autoclicker.app.model.ScenarioJson
@@ -35,6 +42,7 @@ class FakeDevice : Device {
     override suspend fun tap(x: Int, y: Int, pressMs: Long) { actions += "tap" }
     override suspend fun swipe(x1: Int, y1: Int, x2: Int, y2: Int, durationMs: Long) { actions += "swipe" }
     override suspend fun global(kind: GlobalKind) { actions += kind.name }
+    override suspend fun openApp(packageName: String): Boolean { actions += "open:$packageName"; return true }
 }
 
 class ScenarioRunnerTest {
@@ -57,7 +65,7 @@ class ScenarioRunnerTest {
         val broken = s.copy(steps = s.steps.map {
             if (it.id == "s9") (it as com.autoclicker.app.model.GlobalStep).copy(next = "nope") else it
         })
-        assertTrue(ScenarioJson.validate(broken).any { "nope" in it })
+        assertTrue(ScenarioJson.validate(broken).any { "9번" in it && "없는 단계" in it })
     }
 
     @Test fun faithfulFlow_found2won_clicksYellow_thenDelay_thenBackTwice() = runTest {
@@ -90,8 +98,8 @@ class ScenarioRunnerTest {
         val logs = mutableListOf<String>()
         val dev = FakeDevice().apply { screen = mapOf("instant2.png" to listOf(700)) }
         ScenarioRunner(dev, log = { logs += it }).run(noJitter(sample("2won")).copy(loop = 1))
-        assertTrue(logs.any { it.startsWith("[s3] 못 찾음") })
-        assertTrue(logs.any { it.startsWith("[s5] 찾음") })
+        assertTrue(logs.any { it.endsWith("3. 이미지 검색: 못 찾음") })
+        assertTrue(logs.any { "5. 이미지 검색: 찾음" in it })
     }
 
     @Test fun improved_priorityOrderMatchesFaithful() {
@@ -122,5 +130,80 @@ class ScenarioRunnerTest {
             assertTrue(x in 135..165 && y in 214..226)
             assertTrue(h.pressMs() in 40..110)
         }
+    }
+
+    @Test fun findRetriesThenSucceeds() = runTest {
+        var calls = 0
+        val dev = object : Device by FakeDevice() {
+            override suspend fun findAll(targets: List<Target>): List<Match> =
+                if (++calls < 3) emptyList() else listOf(Match(0, 10, 10, 20, 20, 0.95))
+        }
+        val step = FindStep("a", targets = listOf(Target("x.png")), retries = 5, retryDelayMs = 500, click = false)
+        val found = ScenarioRunner(dev).runSingle(step, Humanize(enabled = false))
+        assertTrue(found)
+        assertEquals(3, calls)
+        assertEquals(1000 + 300, currentTime) // 재시도 2번 * 500 + 성공 후 대기 300
+    }
+
+    @Test fun findRetriesExhausted() = runTest {
+        val dev = FakeDevice()
+        val step = FindStep("a", targets = listOf(Target("x.png")), retries = 2, retryDelayMs = 400)
+        assertTrue(!ScenarioRunner(dev).runSingle(step, Humanize(enabled = false)))
+        assertEquals(800, currentTime)
+    }
+
+    @Test fun findClicksFixedPointAndCount() = runTest {
+        val taps = mutableListOf<Pair<Int, Int>>()
+        val dev = object : Device by FakeDevice() {
+            override suspend fun findAll(targets: List<Target>) = listOf(Match(0, 10, 10, 20, 20, 0.95))
+            override suspend fun tap(x: Int, y: Int, pressMs: Long) { taps += x to y }
+        }
+        val step = FindStep("a", targets = listOf(Target("x.png")), clickAt = listOf(500, 900), clickCount = 3)
+        ScenarioRunner(dev).runSingle(step, Humanize(enabled = false))
+        assertEquals(List(3) { 500 to 900 }, taps)
+    }
+
+    @Test fun clickTypes() = runTest {
+        val presses = mutableListOf<Long>()
+        val dev = object : Device by FakeDevice() {
+            override suspend fun tap(x: Int, y: Int, pressMs: Long) { presses += pressMs }
+        }
+        val r = ScenarioRunner(dev)
+        val h = Humanize(enabled = false)
+        r.runSingle(ClickStep("a", type = ClickType.DOUBLE, repeat = 2), h)
+        assertEquals(4, presses.size)
+        presses.clear()
+        r.runSingle(ClickStep("b", type = ClickType.LONG), h)
+        assertEquals(listOf(800L), presses)
+    }
+
+    @Test fun delayRangeWithinBounds() = runTest {
+        val r = ScenarioRunner(FakeDevice(), Random(3))
+        repeat(20) {
+            val before = currentTime
+            r.runSingle(DelayStep("d", ms = 2000, maxMs = 4000), Humanize())
+            assertTrue((currentTime - before) in 2000..4000)
+        }
+    }
+
+    @Test fun validateNewFields() {
+        val s = Scenario("t", steps = listOf(
+            FindStep("a"), AppStep("b"), DelayStep("c", ms = 500, maxMs = 100),
+        ))
+        val e = ScenarioJson.validate(s)
+        assertTrue(e.any { "찾을 이미지" in it })
+        assertTrue(e.any { "앱" in it })
+        assertTrue(e.any { "최대" in it })
+    }
+
+    @Test fun unlinkOnDelete() {
+        val a = FindStep("a", targets = listOf(Target("x")), next = "b", onNotFound = "b")
+        val u = a.unlink("b") as FindStep
+        assertEquals(null, u.next); assertEquals(null, u.onNotFound)
+    }
+
+    @Test fun roundTripJson() {
+        val s = sample("2won_improved")
+        assertEquals(s, ScenarioJson.parse(ScenarioJson.encode(s)))
     }
 }

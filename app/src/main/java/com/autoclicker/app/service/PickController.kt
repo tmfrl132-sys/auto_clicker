@@ -1,0 +1,273 @@
+package com.autoclicker.app.service
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.autoclicker.app.engine.ScenarioRunner
+import com.autoclicker.app.model.FindStep
+import com.autoclicker.app.model.title
+import com.autoclicker.app.storage.ScenarioRepository
+import com.autoclicker.app.vision.TemplateMatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+/**
+ * 시나리오 편집용 화면 지정 흐름.
+ * 1) 작은 툴바 표시 → 사용자가 대상 화면으로 이동 → [캡처]
+ * 2) 캡처 화면 위에서 영역/점/선 지정 → [확인]
+ * 3) 결과를 PickBus 로 보내고 앱으로 복귀
+ * 이미지 테스트는 1) 단계에서 [테스트] 로 일치도를 보여준다.
+ */
+class PickController(
+    private val service: ClickerService,
+    private val scope: CoroutineScope,
+    private val onFinished: () -> Unit,
+) {
+    private val wm = service.getSystemService(WindowManager::class.java)
+    private val dp = service.resources.displayMetrics.density
+    private var toolbar: View? = null
+    private var screen: View? = null
+    private var shot: Bitmap? = null
+    private val toolbarParams = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+        PixelFormat.TRANSLUCENT,
+    ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = (60 * dp).toInt() }
+
+    val active get() = toolbar != null || screen != null
+
+    // ───────── 지정 (이미지/위치/스와이프/영역) ─────────
+
+    fun startPick(req: PickRequest) {
+        val what = when (req.purpose) {
+            is PickPurpose.NewTarget, is PickPurpose.ReplaceTarget -> "찾을 이미지"
+            is PickPurpose.Roi -> "검색 영역"
+            is PickPurpose.ClickPoint, is PickPurpose.FindClickPoint -> "클릭 위치"
+            is PickPurpose.SwipeLine -> "스와이프"
+        }
+        showToolbar(
+            "$what 지정\n대상 화면으로 이동한 뒤 [캡처]를 눌러줘",
+            "캡처" to { capture(req) },
+            "취소" to { finish() },
+        )
+    }
+
+    private fun capture(req: PickRequest) {
+        removeToolbar()
+        scope.launch {
+            delay(350) // 툴바가 화면에서 사라진 뒤 캡처
+            val bmp = service.captureScreen()
+            withContext(Dispatchers.Main) {
+                if (bmp == null) {
+                    showToolbar("캡처 실패. 다시 시도해줘\n(보안 화면은 캡처가 안 될 수 있어)",
+                        "캡처" to { capture(req) }, "취소" to { finish() })
+                } else {
+                    shot = bmp
+                    showPickScreen(req, bmp)
+                }
+            }
+        }
+    }
+
+    @SuppressLint("SetTextI18n")
+    private fun showPickScreen(req: PickRequest, bmp: Bitmap) {
+        val hint = when (req.mode) {
+            PickMode.RECT -> if (req.purpose is PickPurpose.Roi) "검색할 영역을 드래그해서 지정" else "찾을 이미지(버튼)를 드래그로 감싸줘\n배경은 적게, 글자/아이콘 위주로"
+            PickMode.POINT -> "클릭할 위치를 눌러줘 (드래그로 미세 조정)"
+            PickMode.LINE -> "시작점에서 끝점까지 드래그"
+        }
+        val root = FrameLayout(service)
+        val pv = PickView(service, bmp, req.mode)
+        root.addView(pv, FrameLayout.LayoutParams(-1, -1))
+
+        val info = label(hint)
+        root.addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            topMargin = (36 * dp).toInt()
+        })
+
+        val ok = button("확인") {}
+        ok.isEnabled = false
+        val bar = LinearLayout(service).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(ok)
+            addView(button("다시 캡처") { removeScreen(); startPick(req) })
+            addView(button("취소") { finish() })
+        }
+        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = (56 * dp).toInt()
+        })
+
+        pv.onChange = {
+            ok.isEnabled = pv.hasSelection()
+            info.text = hint + describe(pv, req.mode)
+        }
+        ok.setOnClickListener {
+            val data = buildResult(req, pv, bmp) ?: return@setOnClickListener
+            PickBus.result.value = PickResult(req, data)
+            finish()
+        }
+
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.OPAQUE,
+        ).apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        wm.addView(root, p)
+        screen = root
+    }
+
+    private fun describe(pv: PickView, mode: PickMode): String = when (mode) {
+        PickMode.RECT -> pv.rectBmp()?.let { "\n${it.width().roundToInt()} × ${it.height().roundToInt()} px" } ?: ""
+        PickMode.POINT -> pv.point()?.let { "\n(${it[0].roundToInt()}, ${it[1].roundToInt()})" } ?: ""
+        PickMode.LINE -> pv.line()?.let { (a, b) ->
+            "\n(${a[0].roundToInt()}, ${a[1].roundToInt()}) → (${b[0].roundToInt()}, ${b[1].roundToInt()})"
+        } ?: ""
+    }
+
+    private fun buildResult(req: PickRequest, pv: PickView, bmp: Bitmap): PickData? {
+        if (!pv.hasSelection()) return null
+        return when (req.mode) {
+            PickMode.RECT -> {
+                val r = pv.rectBmp()!!
+                val l = floor(r.left).toInt().coerceIn(0, bmp.width - 1)
+                val t = floor(r.top).toInt().coerceIn(0, bmp.height - 1)
+                val rr = ceil(r.right).toInt().coerceIn(l + 1, bmp.width)
+                val bb = ceil(r.bottom).toInt().coerceIn(t + 1, bmp.height)
+                val file = if (req.purpose is PickPurpose.Roi) null else {
+                    val name = "img_${System.currentTimeMillis()}.png"
+                    val dir = ScenarioRepository(service).dir(req.scenarioDir).apply { mkdirs() }
+                    val crop = Bitmap.createBitmap(bmp, l, t, rr - l, bb - t)
+                    File(dir, name).outputStream().use { crop.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    crop.recycle()
+                    name
+                }
+                PickData.Area(l, t, rr, bb, bmp.width, bmp.height, file)
+            }
+            PickMode.POINT -> pv.point()!!.let { PickData.Point(it[0].roundToInt(), it[1].roundToInt()) }
+            PickMode.LINE -> pv.line()!!.let { (a, b) ->
+                PickData.Line(a[0].roundToInt(), a[1].roundToInt(), b[0].roundToInt(), b[1].roundToInt())
+            }
+        }
+    }
+
+    // ───────── 이미지 테스트 ─────────
+
+    fun startTest(req: TestRequest) {
+        val what = if (req.step is FindStep) "이미지 검색 테스트" else "${req.number}번 단계 실행 테스트"
+        showToolbar(
+            "$what\n대상 화면으로 이동한 뒤 [테스트]",
+            "테스트" to { runTest(req) },
+            "닫기" to { finish() },
+        )
+    }
+
+    private fun runTest(req: TestRequest) {
+        removeToolbar()
+        scope.launch {
+            delay(350)
+            val step = req.step
+            val text = if (step is FindStep) findReport(req.scenarioDir, step) else {
+                runCatching { ScenarioRunner(service).runSingle(step, req.humanize); "실행 완료: ${step.title()}" }
+                    .getOrElse { "실행 실패: ${it.message}" }
+            }
+            withContext(Dispatchers.Main) {
+                showToolbar("테스트 결과\n$text", "다시 테스트" to { runTest(req) }, "닫기" to { finish() })
+            }
+        }
+    }
+
+    private suspend fun findReport(dir: String, step: FindStep): String {
+        val bmp = service.captureScreen() ?: return "캡처 실패"
+        val matcher = TemplateMatcher(ScenarioRepository(service).dir(dir))
+        val frame = TemplateMatcher.Frame(bmp)
+        bmp.recycle()
+        try {
+            if (step.targets.isEmpty()) return "이미지가 지정되지 않았어"
+            return step.targets.mapIndexed { i, t ->
+                val m = matcher.best(frame, t, i)
+                val ok = m != null && m.score >= t.threshold
+                val score = m?.let { "${"%.1f".format(it.score * 100)}%" } ?: "이미지 없음"
+                "이미지${i + 1}: ${if (ok) "✅ 찾음" else "❌ 못찾음"}  유사도 $score (기준 ${"%.0f".format(t.threshold * 100)}%)" +
+                    (if (ok && m != null) "  위치 (${m.cx}, ${m.cy})" else "")
+            }.joinToString("\n")
+        } finally {
+            frame.release(); matcher.release()
+        }
+    }
+
+    // ───────── 공통 ─────────
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showToolbar(msg: String, vararg actions: Pair<String, () -> Unit>) {
+        removeToolbar()
+        val col = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((12 * dp).toInt(), (10 * dp).toInt(), (12 * dp).toInt(), (6 * dp).toInt())
+            background = GradientDrawable().apply {
+                cornerRadius = 14 * dp; setColor(Color.argb(235, 20, 24, 32))
+            }
+        }
+        val t = TextView(service).apply { text = "$msg\n(이 상자는 끌어서 옮길 수 있어)"; setTextColor(Color.WHITE); textSize = 14f }
+        col.addView(t)
+        val row = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.forEach { (name, fn) -> row.addView(button(name, fn)) }
+        col.addView(row)
+
+        var dx = 0f; var dy = 0f; var sx = 0; var sy = 0
+        t.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { dx = e.rawX; dy = e.rawY; sx = toolbarParams.x; sy = toolbarParams.y }
+                MotionEvent.ACTION_MOVE -> {
+                    toolbarParams.x = sx + (e.rawX - dx).toInt(); toolbarParams.y = sy + (e.rawY - dy).toInt()
+                    wm.updateViewLayout(col, toolbarParams)
+                }
+            }
+            true
+        }
+        wm.addView(col, toolbarParams)
+        toolbar = col
+    }
+
+    private fun label(s: String) = TextView(service).apply {
+        text = s; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
+        setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
+        background = GradientDrawable().apply { cornerRadius = 12 * dp; setColor(Color.argb(200, 0, 0, 0)) }
+    }
+
+    private fun button(name: String, fn: () -> Unit) = Button(service).apply {
+        text = name; isAllCaps = false; setOnClickListener { fn() }
+    }
+
+    private fun removeToolbar() { toolbar?.let { runCatching { wm.removeView(it) } }; toolbar = null }
+    private fun removeScreen() {
+        screen?.let { runCatching { wm.removeView(it) } }; screen = null
+        shot?.recycle(); shot = null
+    }
+
+    fun finish() {
+        removeToolbar(); removeScreen()
+        onFinished()
+    }
+}

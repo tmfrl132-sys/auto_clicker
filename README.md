@@ -15,13 +15,18 @@
 | `storage/ScenarioRepository.kt` | 시나리오 폴더 가져오기·저장 |
 | `samples/` | 예시 시나리오 (Image Clicker 링크맵 이식본, 개선판) |
 
-## 사용법
+## 사용법 (앱 안에서 시나리오 만들기)
 
-1. APK 설치 → 앱 실행 → **접근성 서비스 켜기** (설정 > 설치된 앱 > 오토클리커 실행 서비스)
-2. 폰에 폴더를 만들고 `scenario.json` + 템플릿 PNG를 넣는다
-   - 템플릿: 대상 화면을 **S21에서 직접 스크린샷** → 버튼 부분만 자르기(갤러리 편집) → PNG 저장. 해상도가 바뀌면 다시 잘라야 함
-3. 앱에서 **시나리오 폴더 가져오기** → 검증 OK 확인
-4. 대상 앱으로 이동 → 플로팅 **▶** 탭 (다시 탭하면 정지)
+1. 앱 실행 → **접근성 설정 열기** → '오토클리커 실행 서비스' 켜기
+2. **+ 새 시나리오** → 편집 화면 아래 **액션 추가**에서 단계 추가
+   - 이미지 검색: **📷 이미지 캡처** → 대상 화면으로 이동 → [캡처] → 버튼을 드래그로 감싸기(돋보기 표시) → [확인]
+   - 클릭/스와이프: **👆 화면에서 지정** → 캡처 화면에서 탭/드래그
+   - 지연: 고정 시간 또는 범위(무작위)
+   - 각 단계의 **이동**(찾음/실패)으로 흐름 연결
+3. 단계 옆 **▶** = 그 단계만 테스트 (이미지 검색은 유사도 % 표시)
+4. 홈에서 시나리오 선택(●) → 대상 앱으로 이동 → 플로팅 **▶** 탭 (옆에 진행 상황 표시, 다시 탭하면 정지)
+
+폴더 가져오기(`scenario.json` + PNG)도 지원.
 
 ## 시나리오 문법
 
@@ -38,13 +43,14 @@
 
 | type | 필드 | 설명 |
 |---|---|---|
-| `find` | `targets[]`, `pick`, `click`, `offset`, `timeoutMs`, `pollMs`, `next`, `onNotFound` | 캡처 1장에서 후보 전부 검색 → `pick` 규칙으로 1개 선택 → 클릭 → `next`. 못 찾으면 `onNotFound` |
-| `click` | `x`, `y` | 고정 좌표 탭 |
+| `find` | `targets[]`, `pick`, `click`, `clickAt`, `clickCount`, `offset`, `retries`, `retryDelayMs`, `next`, `onNotFound` | 캡처 1장에서 후보 전부 검색 → `pick` 규칙으로 1개 선택 → 클릭 → `next`. 못 찾으면 `retries`회 재검색 후 `onNotFound` |
+| `click` | `x`, `y`, `type`(TAP/DOUBLE/LONG), `repeat`, `randomRadiusPx` | 좌표 탭 |
 | `swipe` | `from[x,y]`, `to[x,y]`, `durationMs` | 스와이프 |
-| `delay` | `ms` | 대기 |
+| `delay` | `ms`, `maxMs` | 대기 (`maxMs` 있으면 범위 무작위) |
 | `global` | `action`: BACK/HOME/RECENTS/NOTIFICATIONS | 시스템 동작 |
+| `app` | `packageName` | 앱 실행 |
 
-- 공통: `id`, `next`(생략 = 목록상 다음, `LOOP` = 이번 반복 종료, `STOP` = 종료), `delayAfterMs`
+- 공통: `id`, `name`, `next`(생략 = 목록상 다음, `LOOP` = 이번 반복 종료, `STOP` = 종료), `delayAfterMs`
 - target: `image`, `roi`[l,t,r,b] (0~1 비율), `threshold`(기본 0.9), `color`(기본 true)
 - pick: `PRIORITY`(targets 순서 우선), `BEST`, `LEFTMOST`, `TOPMOST`
 
@@ -56,6 +62,7 @@
 
 ## 한계 (현 버전)
 
-- 템플릿 캡처 UI 없음 (폰 갤러리로 잘라서 넣어야 함)
+- OCR·텍스트 입력·경로 이동 미지원
+- 편집은 앱 화면에서 (Image Clicker처럼 대상 앱 위 오버레이 편집은 아님)
 - 배율이 다른 화면에서의 매칭(multi-scale) 미지원 — 같은 기기에서 만든 템플릿 기준
 - `FLAG_SECURE` 앱(금융 등)은 캡처가 검게 나와 인식 불가

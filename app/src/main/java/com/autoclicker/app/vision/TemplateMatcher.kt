@@ -42,11 +42,15 @@ class TemplateMatcher(private val dir: File) {
 
     fun findAll(frame: Frame, targets: List<Target>, maxPerTarget: Int = 10): List<Match> {
         val out = ArrayList<Match>()
-        targets.forEachIndexed { i, t -> out += findOne(frame, t, i, maxPerTarget) }
+        targets.forEachIndexed { i, t -> out += findOne(frame, t, i, maxPerTarget, t.threshold) }
         return out
     }
 
-    private fun findOne(frame: Frame, t: Target, index: Int, maxHits: Int): List<Match> {
+    /** 임계값과 무관하게 가장 비슷한 위치 1개 (테스트용). 이미지가 없으면 null */
+    fun best(frame: Frame, t: Target, index: Int): Match? =
+        findOne(frame, t, index, 1, -2.0).firstOrNull()
+
+    private fun findOne(frame: Frame, t: Target, index: Int, maxHits: Int, threshold: Double): List<Match> {
         val tpl = template(t.image, t.color) ?: return emptyList()
         val screen = if (t.color) frame.rgb else frame.gray
 
@@ -67,7 +71,7 @@ class TemplateMatcher(private val dir: File) {
             val th = tpl.rows()
             for (k in 0 until maxHits) {
                 val mm = Core.minMaxLoc(result)
-                if (mm.maxVal < t.threshold) break
+                if (mm.maxVal < threshold) break
                 val p = mm.maxLoc
                 hits += Match(index, left + p.x.toInt(), top + p.y.toInt(), tw, th, mm.maxVal)
                 // 같은 자리 중복 검출 억제

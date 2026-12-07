@@ -2,6 +2,7 @@ package com.autoclicker.app.service
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.util.Log
@@ -14,6 +15,7 @@ import com.autoclicker.app.engine.ScenarioRunner
 import com.autoclicker.app.model.GlobalKind
 import com.autoclicker.app.model.Target
 import com.autoclicker.app.storage.ScenarioRepository
+import com.autoclicker.app.ui.MainActivity
 import com.autoclicker.app.vision.TemplateMatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -30,13 +32,14 @@ import kotlinx.coroutines.withContext
 import org.opencv.android.OpenCVLoader
 import kotlin.coroutines.resume
 
-data class RunState(val running: Boolean = false, val message: String = "대기")
+data class RunState(val connected: Boolean = false, val running: Boolean = false, val message: String = "")
 
 /**
  * 접근성 서비스 = 기기 제어 담당.
  * - 화면 캡처: takeScreenshot (Android 11+, 매번 동의 팝업 없음)
  * - 탭/스와이프: dispatchGesture
  * - 뒤로가기 등: performGlobalAction
+ * - 편집용 화면 지정/테스트: PickController
  */
 class ClickerService : AccessibilityService(), Device {
 
@@ -52,6 +55,7 @@ class ClickerService : AccessibilityService(), Device {
     private var job: Job? = null
     private var matcher: TemplateMatcher? = null
     private var overlay: OverlayController? = null
+    private var picker: PickController? = null
     private var cvReady = false
 
     override fun onServiceConnected() {
@@ -59,7 +63,8 @@ class ClickerService : AccessibilityService(), Device {
         cvReady = OpenCVLoader.initLocal()
         if (!cvReady) Log.e(TAG, "OpenCV 로드 실패")
         overlay = OverlayController(this, onToggle = { toggle() }).also { it.show() }
-        _state.value = RunState(false, if (cvReady) "준비됨" else "OpenCV 로드 실패")
+        picker = PickController(this, scope) { onPickFinished() }
+        _state.value = RunState(true, false, if (cvReady) "준비됨" else "OpenCV 로드 실패")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -67,10 +72,11 @@ class ClickerService : AccessibilityService(), Device {
 
     override fun onDestroy() {
         stop()
+        picker?.finish()
         overlay?.hide()
         scope.cancel()
         instance = null
-        _state.value = RunState(false, "서비스 꺼짐")
+        _state.value = RunState(false, false, "서비스 꺼짐")
         super.onDestroy()
     }
 
@@ -83,17 +89,15 @@ class ClickerService : AccessibilityService(), Device {
         if (isRunning) return
         if (!cvReady) { report(false, "OpenCV 로드 실패"); return }
         val repo = ScenarioRepository(this)
-        val name = repo.selected ?: run { report(false, "선택된 시나리오 없음"); return }
-        val errs = repo.check(name)
-        if (errs.isNotEmpty()) { report(false, "오류: ${errs.first()}"); return }
-        val scenario = repo.load(name)
-        matcher = TemplateMatcher(repo.dir(name))
+        val dir = repo.selected ?: run { report(false, "실행할 시나리오를 앱에서 선택해줘"); return }
+        val errs = repo.check(dir)
+        if (errs.isNotEmpty()) { report(false, "실행 불가: ${errs.first()}"); return }
+        val scenario = repo.load(dir)
+        matcher = TemplateMatcher(repo.dir(dir))
 
         job = scope.launch {
             report(true, "시작: ${scenario.name}")
-            val runner = ScenarioRunner(this@ClickerService, log = { msg ->
-                Log.i(TAG, msg); _state.value = RunState(true, msg)
-            })
+            val runner = ScenarioRunner(this@ClickerService, log = { msg -> report(true, msg) })
             val msg = try {
                 when (val r = runner.run(scenario)) {
                     is RunResult.Completed -> "완료 (${r.iterations}회)"
@@ -117,15 +121,38 @@ class ClickerService : AccessibilityService(), Device {
 
     private fun report(running: Boolean, msg: String) {
         Log.i(TAG, msg)
-        _state.value = RunState(running, msg)
-        scope.launch(Dispatchers.Main) { overlay?.setRunning(running) }
+        _state.value = RunState(true, running, msg)
+        scope.launch(Dispatchers.Main) { overlay?.setStatus(running, msg) }
+    }
+
+    // ───────── 편집 지원 ─────────
+
+    fun startPick(req: PickRequest) {
+        stop()
+        overlay?.hide()
+        picker?.startPick(req)
+    }
+
+    fun startTest(req: TestRequest) {
+        stop()
+        overlay?.hide()
+        if (!cvReady) { report(false, "OpenCV 로드 실패"); return }
+        picker?.startTest(req)
+    }
+
+    private fun onPickFinished() {
+        overlay?.show()
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
     }
 
     // ───────── Device 구현 ─────────
 
     override suspend fun findAll(targets: List<Target>): List<Match> {
         val m = matcher ?: return emptyList()
-        val bmp = screenshot() ?: return emptyList()
+        val bmp = captureScreen() ?: return emptyList()
         val frame = TemplateMatcher.Frame(bmp)
         bmp.recycle()
         return try { m.findAll(frame, targets) } finally { frame.release() }
@@ -151,6 +178,11 @@ class ClickerService : AccessibilityService(), Device {
         withContext(Dispatchers.Main) { performGlobalAction(a) }
     }
 
+    override suspend fun openApp(packageName: String): Boolean = withContext(Dispatchers.Main) {
+        val i = packageManager.getLaunchIntentForPackage(packageName) ?: return@withContext false
+        runCatching { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+
     private suspend fun gesture(stroke: GestureDescription.StrokeDescription): Boolean =
         withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { cont ->
@@ -165,8 +197,8 @@ class ClickerService : AccessibilityService(), Device {
             }
         }
 
-    /** 캡처 간격 제한(약 1/3초)에 걸리면 잠시 후 재시도. */
-    private suspend fun screenshot(): Bitmap? {
+    /** 현재 화면 캡처. 간격 제한(약 1/3초)에 걸리면 잠시 후 재시도. */
+    suspend fun captureScreen(): Bitmap? {
         repeat(5) {
             val r = takeOnce()
             if (r.first != null) return r.first

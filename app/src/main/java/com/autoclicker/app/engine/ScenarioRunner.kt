@@ -1,16 +1,24 @@
 package com.autoclicker.app.engine
 
+import com.autoclicker.app.model.AppStep
 import com.autoclicker.app.model.ClickStep
+import com.autoclicker.app.model.ClickType
 import com.autoclicker.app.model.DelayStep
 import com.autoclicker.app.model.FindStep
 import com.autoclicker.app.model.GlobalStep
+import com.autoclicker.app.model.Humanize
 import com.autoclicker.app.model.Next
 import com.autoclicker.app.model.Scenario
+import com.autoclicker.app.model.ScenarioJson
 import com.autoclicker.app.model.Step
 import com.autoclicker.app.model.SwipeStep
+import com.autoclicker.app.model.title
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 sealed class RunResult {
@@ -33,8 +41,8 @@ class ScenarioRunner(
     var maxStepsPerIteration = 500
 
     suspend fun run(s: Scenario): RunResult {
-        val errs = com.autoclicker.app.model.ScenarioJson.validate(s)
-        require(errs.isEmpty()) { "시나리오 오류: ${errs.joinToString()}" }
+        val errs = ScenarioJson.validate(s)
+        require(errs.isEmpty()) { errs.joinToString() }
 
         val h = Humanizer(s.humanize, random)
         val index = s.steps.withIndex().associate { it.value.id to it.index }
@@ -44,7 +52,8 @@ class ScenarioRunner(
         while (s.loop == 0 || iteration < s.loop) {
             coroutineContext.ensureActive()
             iteration++
-            log("── 반복 $iteration${if (s.loop > 0) "/${s.loop}" else ""}")
+            val iterLabel = "반복 $iteration${if (s.loop > 0) "/${s.loop}" else ""}"
+            log("── $iterLabel")
             var pos = 0
             var executed = 0
             var foundInIteration = 0
@@ -55,13 +64,13 @@ class ScenarioRunner(
                     return RunResult.Stopped(iteration, "한 반복에서 ${maxStepsPerIteration}단계 초과 (순환 링크 확인)")
 
                 val step = s.steps[pos]
-                val (target, found) = execute(step, h)
+                val (target, found) = execute(step, h, "$iterLabel · ${pos + 1}. ")
                 if (found) foundInIteration++
 
                 pos = when (target) {
                     null -> pos + 1
                     Next.LOOP -> s.steps.size
-                    Next.STOP -> return RunResult.Stopped(iteration, "STOP 단계 도달 [${step.id}]")
+                    Next.STOP -> return RunResult.Stopped(iteration, "종료 단계 도달 (${pos + 1}번)")
                     else -> index.getValue(target)
                 }
             }
@@ -74,60 +83,95 @@ class ScenarioRunner(
         return RunResult.Completed(iteration)
     }
 
+    /** 단계 하나만 실행 (편집 화면의 ▶ 테스트용). @return 찾음 여부 */
+    suspend fun runSingle(step: Step, humanize: Humanize): Boolean =
+        execute(step, Humanizer(humanize, random), "").second
+
     /** @return (다음 단계 id, find 성공 여부) */
-    private suspend fun execute(step: Step, h: Humanizer): Pair<String?, Boolean> = when (step) {
-        is FindStep -> {
-            val m = findWithTimeout(step)
-            if (m == null) {
-                log("[${step.id}] 못 찾음 → ${step.onNotFound ?: "다음"}")
-                step.onNotFound to false
-            } else {
-                val name = step.targets[m.targetIndex].image
-                log("[${step.id}] 찾음 $name (${"%.3f".format(m.score)}) @${m.cx},${m.cy}")
-                if (step.click) {
-                    val (x, y) = h.pointIn(m, step.offset[0], step.offset[1])
-                    device.tap(x, y, h.pressMs())
+    private suspend fun execute(step: Step, h: Humanizer, prefix: String): Pair<String?, Boolean> {
+        val tag = "$prefix${step.title()}"
+        return when (step) {
+            is FindStep -> {
+                val m = findWithRetry(step, h)
+                if (m == null) {
+                    log("$tag: 못 찾음")
+                    step.onNotFound to false
+                } else {
+                    log("$tag: 찾음 (${"%.0f".format(m.score * 100)}%)")
+                    if (step.click) {
+                        repeat(step.clickCount.coerceAtLeast(1)) { i ->
+                            if (i > 0) delay(h.delay(120))
+                            val (x, y) = step.clickAt?.let { h.fixed(it[0], it[1]) }
+                                ?: h.pointIn(m, step.offset[0], step.offset[1])
+                            device.tap(x, y, h.pressMs())
+                        }
+                    }
+                    delay(h.delay(step.delayAfterMs))
+                    step.next to true
+                }
+            }
+            is ClickStep -> {
+                log("$tag (${step.x}, ${step.y})")
+                repeat(step.repeat.coerceAtLeast(1)) { i ->
+                    if (i > 0) delay(h.delay(150))
+                    val (x, y) = clickPoint(step, h)
+                    when (step.type) {
+                        ClickType.TAP -> device.tap(x, y, h.pressMs())
+                        ClickType.DOUBLE -> {
+                            device.tap(x, y, h.pressMs()); delay(h.delay(90)); device.tap(x, y, h.pressMs())
+                        }
+                        ClickType.LONG -> device.tap(x, y, h.delay(800))
+                    }
                 }
                 delay(h.delay(step.delayAfterMs))
-                step.next to true
+                step.next to false
             }
-        }
-        is ClickStep -> {
-            val (x, y) = h.fixed(step.x, step.y)
-            log("[${step.id}] 클릭 $x,$y")
-            device.tap(x, y, h.pressMs())
-            delay(h.delay(step.delayAfterMs))
-            step.next to false
-        }
-        is SwipeStep -> {
-            val (x1, y1) = h.fixed(step.from[0], step.from[1])
-            val (x2, y2) = h.fixed(step.to[0], step.to[1])
-            log("[${step.id}] 스와이프 $x1,$y1 → $x2,$y2")
-            device.swipe(x1, y1, x2, y2, h.delay(step.durationMs).coerceAtLeast(50))
-            delay(h.delay(step.delayAfterMs))
-            step.next to false
-        }
-        is DelayStep -> {
-            val ms = h.delay(step.ms)
-            log("[${step.id}] 대기 ${ms}ms")
-            delay(ms)
-            step.next to false
-        }
-        is GlobalStep -> {
-            log("[${step.id}] ${step.action}")
-            device.global(step.action)
-            delay(h.delay(step.delayAfterMs))
-            step.next to false
+            is SwipeStep -> {
+                val (x1, y1) = h.fixed(step.from[0], step.from[1])
+                val (x2, y2) = h.fixed(step.to[0], step.to[1])
+                log(tag)
+                device.swipe(x1, y1, x2, y2, h.delay(step.durationMs).coerceAtLeast(50))
+                delay(h.delay(step.delayAfterMs))
+                step.next to false
+            }
+            is DelayStep -> {
+                val max = step.maxMs
+                val ms = if (max != null && max > step.ms) random.nextLong(step.ms, max + 1) else h.delay(step.ms)
+                log("$tag ${"%.1f".format(ms / 1000.0)}초")
+                delay(ms)
+                step.next to false
+            }
+            is GlobalStep -> {
+                log(tag)
+                device.global(step.action)
+                delay(h.delay(step.delayAfterMs))
+                step.next to false
+            }
+            is AppStep -> {
+                log("$tag ${step.label.ifBlank { step.packageName }}")
+                if (!device.openApp(step.packageName)) log("$tag: 실행 실패")
+                delay(h.delay(step.delayAfterMs))
+                step.next to false
+            }
         }
     }
 
-    private suspend fun findWithTimeout(step: FindStep): Match? {
-        var waited = 0L
+    private fun clickPoint(step: ClickStep, h: Humanizer): Pair<Int, Int> {
+        val r = step.randomRadiusPx
+        if (r <= 0) return h.fixed(step.x, step.y)
+        // 원 안에서 균등 분포
+        val d = r * sqrt(random.nextDouble())
+        val a = random.nextDouble() * 2 * Math.PI
+        return (step.x + (d * cos(a)).toInt()) to (step.y + (d * sin(a)).toInt())
+    }
+
+    private suspend fun findWithRetry(step: FindStep, h: Humanizer): Match? {
+        var attempt = 0
         while (true) {
             val m = pickMatch(device.findAll(step.targets), step.pick)
-            if (m != null || waited >= step.timeoutMs) return m
-            delay(step.pollMs)
-            waited += step.pollMs
+            if (m != null || attempt >= step.retries) return m
+            attempt++
+            delay(h.delay(step.retryDelayMs))
         }
     }
 }
