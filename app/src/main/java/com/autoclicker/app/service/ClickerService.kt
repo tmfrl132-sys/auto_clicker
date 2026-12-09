@@ -113,7 +113,7 @@ class ClickerService : AccessibilityService(), Device {
         val errs = repo.check(dir)
         if (errs.isNotEmpty()) { report(false, "실행 불가: ${errs.first()}"); return }
         val scenario = repo.loadResolved(dir)
-        matcher = TemplateMatcher { repo.imageFile(dir, it) }
+        matcher = TemplateMatcher(scenario.fastMatch) { repo.imageFile(dir, it) }
 
         job = scope.launch {
             report(true, "시작: ${scenario.name}")

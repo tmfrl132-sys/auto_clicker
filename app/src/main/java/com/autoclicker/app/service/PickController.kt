@@ -229,7 +229,7 @@ class PickController(
         scope.launch {
             delay(350)
             val step = LibraryRepository(service).resolveStep(req.step)
-            val text = if (step is FindStep) findReport(req.scenarioDir, step) else {
+            val text = if (step is FindStep) findReport(req.scenarioDir, step, req.fast) else {
                 runCatching { ScenarioRunner(service).runSingle(step, req.humanize); "실행 완료: ${step.title()}" }
                     .getOrElse { "실행 실패: ${it.message}" }
             }
@@ -239,15 +239,28 @@ class PickController(
         }
     }
 
-    private suspend fun findReport(dir: String, step: FindStep): String {
+    private suspend fun findReport(dir: String, step: FindStep, fast: Boolean): String {
         val bmp = service.captureScreen() ?: return "캡처 실패"
         val repo = ScenarioRepository(service)
-        val matcher = TemplateMatcher { repo.imageFile(dir, it) }
+        val matcher = TemplateMatcher(fast) { repo.imageFile(dir, it) }
         val frame = TemplateMatcher.Frame(bmp)
         bmp.recycle()
         try {
             if (step.targets.isEmpty()) return "이미지가 지정되지 않았어"
-            if (step.anchors.isNotEmpty()) return anchorReport(matcher, frame, step)
+            // 실제 실행과 같은 방식으로 한 번 검색해 결과·소요 시간 표시
+            val finder = object : com.autoclicker.app.engine.Finder {
+                override val width = frame.width
+                override val height = frame.height
+                override fun find(targets: List<com.autoclicker.app.model.Target>) = matcher.findAll(frame, targets)
+            }
+            com.autoclicker.app.engine.Search.find(finder, step) // 이미지 파일 로드(첫 반복에만 드는 시간) 제외
+            val t0 = System.nanoTime()
+            val hit = com.autoclicker.app.engine.Search.find(finder, step)
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            val head = "실제 검색: ${if (hit != null) "👉 (${hit.cx},${hit.cy})" else "❌ 못 찾음"} · ${ms}ms" +
+                (if (fast) "" else " (빠른 검색 꺼짐)") +
+                (if (step.anchors.isNotEmpty()) " · ${if (step.targetFirst && step.relation != com.autoclicker.app.model.Relation.CAPTURED) "찾을 이미지 먼저" else "기준 이미지 먼저"}" else "")
+            if (step.anchors.isNotEmpty()) return head + "\n" + anchorReport(matcher, frame, step)
             val perTarget = step.targets.mapIndexed { i, t ->
                 val m = matcher.best(frame, t, i)
                 val ok = m != null && m.score >= t.threshold
@@ -262,7 +275,7 @@ class PickController(
                 "기준 넘는 것 ${hits.size}개 ($order): " + hits.take(6).mapIndexed { k, m ->
                     "${if (k == 0) "👉" else ""}(${m.cx},${m.cy})"
                 }.joinToString(" ") + (if (hits.size > 6) " …" else "")
-            return (perTarget + scan).joinToString("\n")
+            return (listOf(head) + perTarget + scan).joinToString("\n")
         } finally {
             frame.release(); matcher.release()
         }

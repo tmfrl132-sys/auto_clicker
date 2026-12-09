@@ -297,6 +297,14 @@ private fun AnchorSection(vm: EditorViewModel, st: FindStep, dir: File, a: Edito
                 ),
                 st.relation,
             ) { r -> vm.edit<FindStep>(st.id) { it.copy(relation = r) } }
+            if (st.relation != Relation.CAPTURED) {
+                SwitchRow("빠른 순서: 찾을 이미지(2원)부터 찾기", st.targetFirst) { v -> vm.edit<FindStep>(st.id) { it.copy(targetFirst = v) } }
+                Text(
+                    if (st.targetFirst) "2원을 먼저 찾고, 그 줄 왼쪽 좁은 띠에서만 기준 이미지를 확인해. 기준 이미지가 많을수록 빨라지고, 2원이 없으면 기준 이미지는 아예 안 찾아."
+                    else "기준 이미지를 화면 전체에서 전부 찾은 뒤 줄마다 확인해. 기준 이미지가 많으면 느려.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

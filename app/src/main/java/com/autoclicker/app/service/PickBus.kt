@@ -45,7 +45,7 @@ sealed class PickData {
 data class PickResult(val request: PickRequest, val data: PickData)
 
 /** 단계 하나 테스트 요청 (이미지 검색은 일치도 표시, 나머지는 실제 실행) */
-data class TestRequest(val scenarioDir: String, val number: Int, val step: Step, val humanize: Humanize)
+data class TestRequest(val scenarioDir: String, val number: Int, val step: Step, val humanize: Humanize, val fast: Boolean = true)
 
 /** 서비스 ↔ 편집 화면 전달용 (프로세스 내 공유) */
 object PickBus {

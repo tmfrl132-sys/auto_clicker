@@ -22,6 +22,8 @@ data class Scenario(
     val targetLabel: String? = null,
     /** 모든 단계 실행 전 기본 대기 (단계 사이 간격) */
     val stepGapMs: Long = 300,
+    /** 빠른 검색: 화면을 절반으로 줄여 후보를 찾은 뒤 후보 자리만 원본으로 확인 */
+    val fastMatch: Boolean = true,
     val humanize: Humanize = Humanize(),
     val steps: List<Step> = emptyList(),
 )
@@ -119,6 +121,8 @@ data class FindStep(
     val relation: Relation = Relation.RIGHT,
     /** true = 기준 이미지를 클릭, false = 찾은 이미지를 클릭 */
     val clickAnchor: Boolean = false,
+    /** 기준 모드 검색 순서. true = 찾을 이미지(2원)를 먼저 찾고 그 줄에서만 기준 이미지 확인 (기준이 많을 때 빠름) */
+    val targetFirst: Boolean = true,
     val pick: Pick = Pick.PRIORITY,
     /** 찾으면 클릭할지 */
     val click: Boolean = true,

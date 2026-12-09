@@ -93,7 +93,7 @@ class MainActivity : ComponentActivity() {
         val d = vm.dir ?: return
         val sc = vm.scenario.value ?: return
         val s = service() ?: return
-        s.startTest(TestRequest(d, number, step, sc.humanize))
+        s.startTest(TestRequest(d, number, step, sc.humanize, sc.fastMatch))
         goToTarget()
     }
 

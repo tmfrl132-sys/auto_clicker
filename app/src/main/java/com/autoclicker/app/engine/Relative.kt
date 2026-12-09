@@ -41,4 +41,35 @@ object Relative {
         if (B <= T) B = (T + 0.001f).coerceAtMost(1f)
         return listOf(L, T, R, B)
     }
+
+    /**
+     * 반대 방향: 찾을 이미지(target) 위치에서 기준 이미지가 있을 수 있는 영역 (비율 roi).
+     * roi() 조건을 만족하는 기준 이미지를 모두 포함하도록 넉넉하게 잡고, 최종 판정은 roi()로 다시 확인한다.
+     * @param ah 기준 이미지 높이 추정치(px)
+     */
+    fun anchorRoi(t: Match, rel: Relation, ah: Double, sw: Int, sh: Int): List<Float>? {
+        val box: List<Double> = when (rel) {
+            Relation.RIGHT -> listOf(0.0, t.y + t.h - 1.5 * ah, (t.x + 1).toDouble(), t.y + 1.5 * ah)
+            Relation.LEFT -> listOf((t.x + t.w - 1).toDouble(), t.y + t.h - 1.5 * ah, sw.toDouble(), t.y + 1.5 * ah)
+            Relation.ROW -> listOf(0.0, t.y + t.h - 1.5 * ah, sw.toDouble(), t.y + 1.5 * ah)
+            Relation.BELOW -> listOf(0.0, t.y + t.h - 4.0 * ah - ah, sw.toDouble(), (t.y + 1).toDouble())
+            Relation.CAPTURED -> return null
+        }
+        val (l, tp, r, b) = box
+        val L = (l / sw).coerceIn(0.0, 1.0).toFloat(); val T = (tp / sh).coerceIn(0.0, 1.0).toFloat()
+        val R = (r / sw).coerceIn(0.0, 1.0).toFloat(); val B = (b / sh).coerceIn(0.0, 1.0).toFloat()
+        if (R - L < 0.002f || B - T < 0.002f) return null
+        return listOf(L, T, R, B)
+    }
+
+    /** 매치 박스가 비율 roi 안에 있는지 (반올림 여유 2px) */
+    fun inside(m: Match, roi: List<Float>, sw: Int, sh: Int): Boolean =
+        m.x >= roi[0] * sw - 2 && m.y >= roi[1] * sh - 2 &&
+            m.x + m.w <= roi[2] * sw + 2 && m.y + m.h <= roi[3] * sh + 2
+
+    /** 두 비율 roi 의 교집합 (없으면 null) */
+    fun intersect(a: List<Float>, b: List<Float>): List<Float>? {
+        val l = maxOf(a[0], b[0]); val t = maxOf(a[1], b[1]); val r = minOf(a[2], b[2]); val bt = minOf(a[3], b[3])
+        return if (r - l < 0.002f || bt - t < 0.002f) null else listOf(l, t, r, bt)
+    }
 }

@@ -9,6 +9,7 @@ import com.autoclicker.app.model.GlobalStep
 import com.autoclicker.app.model.Humanize
 import com.autoclicker.app.model.Next
 import com.autoclicker.app.model.Pick
+import com.autoclicker.app.model.Relation
 import com.autoclicker.app.model.Scenario
 import com.autoclicker.app.model.ScenarioJson
 import com.autoclicker.app.model.Step
@@ -203,18 +204,64 @@ class ScenarioRunner(
     private suspend fun findOnce(step: FindStep, tag: String): Match? {
         if (step.anchors.isEmpty()) return pickMatch(device.findAll(step.targets), step.pick)
         return device.withFrame { f ->
-            val anchors = orderMatches(f.find(step.anchors), if (step.pick == Pick.LEFTMOST) Pick.LEFTMOST else Pick.TOPMOST)
-            var checked = 0
-            for (a in anchors) {
-                checked++
-                val local = step.targets.map { t ->
-                    t.copy(roi = Relative.roi(a, step.anchors.getOrNull(a.targetIndex), t, step.relation, f.width, f.height))
-                }
-                val m = pickMatch(f.find(local), step.pick) ?: continue
-                return@withFrame if (step.clickAnchor) a.copy(score = m.score) else m
-            }
-            if (checked > 0) log("$tag: 기준 이미지 ${checked}개 찾음, 조건 맞는 줄 없음")
-            null
+            Search.find(f, step) { log("$tag: $it") }
         }
+    }
+}
+
+/** 한 화면에서 이미지 검색 (실행·테스트 공용) */
+object Search {
+    fun find(f: Finder, step: FindStep, log: (String) -> Unit = {}): Match? = when {
+        step.anchors.isEmpty() -> pickMatch(f.find(step.targets), step.pick)
+        step.targetFirst && step.relation != Relation.CAPTURED -> targetFirst(f, step, log)
+        else -> anchorFirst(f, step, log)
+    }
+
+    private fun rowPick(step: FindStep) = if (step.pick == Pick.LEFTMOST) Pick.LEFTMOST else Pick.TOPMOST
+
+    /** 기준 이미지 전부 찾기 → 줄마다 찾을 이미지 확인 */
+    private fun anchorFirst(f: Finder, step: FindStep, log: (String) -> Unit): Match? {
+        val anchors = orderMatches(f.find(step.anchors), rowPick(step))
+        for (a in anchors) {
+            val local = step.targets.map { t ->
+                t.copy(roi = Relative.roi(a, step.anchors.getOrNull(a.targetIndex), t, step.relation, f.width, f.height))
+            }
+            val m = pickMatch(f.find(local), step.pick) ?: continue
+            return if (step.clickAnchor) a.copy(score = m.score) else m
+        }
+        if (anchors.isNotEmpty()) log("기준 이미지 ${anchors.size}개 찾음, 조건 맞는 줄 없음")
+        return null
+    }
+
+    /**
+     * 찾을 이미지(예: 2원)부터 찾고, 그 줄 근처에서만 기준 이미지(광고 아이콘)를 확인.
+     * 기준 이미지가 수십 개여도 좁은 띠만 검색하므로 빠르고, 2원이 없으면 기준 이미지는 아예 안 찾는다.
+     */
+    private fun targetFirst(f: Finder, step: FindStep, log: (String) -> Unit): Match? {
+        val hits = orderMatches(f.find(step.targets), rowPick(step))
+        if (hits.isEmpty()) return null
+        val ah = anchorHeight(step, f.height, hits)
+        for (t in hits) {
+            val band = Relative.anchorRoi(t, step.relation, ah, f.width, f.height) ?: continue
+            val local = step.anchors.mapNotNull { a -> Relative.intersect(a.roi, band)?.let { a.copy(roi = it) } }
+            if (local.isEmpty()) continue
+            // 같은 목록 순서를 유지해야 targetIndex 가 원래 기준 이미지를 가리킴
+            val idx = step.anchors.mapIndexedNotNull { i, a -> if (Relative.intersect(a.roi, band) != null) i else null }
+            val found = orderMatches(f.find(local).map { it.copy(targetIndex = idx[it.targetIndex]) }, rowPick(step))
+            val a = found.firstOrNull { a ->
+                val r = Relative.roi(a, step.anchors.getOrNull(a.targetIndex), step.targets[t.targetIndex], step.relation, f.width, f.height)
+                Relative.inside(t, r, f.width, f.height)
+            } ?: continue
+            return if (step.clickAnchor) a.copy(score = t.score) else t
+        }
+        log("찾을 이미지 ${hits.size}개 찾음, 옆에 기준 이미지 없음")
+        return null
+    }
+
+    /** 기준 이미지 높이 추정 (캡처 위치 정보 → 없으면 찾을 이미지 높이의 3배) */
+    private fun anchorHeight(step: FindStep, sh: Int, hits: List<Match>): Double {
+        val cap = step.anchors.mapNotNull { a -> a.captured?.let { (it[3] - it[1]) * sh.toDouble() } }.maxOrNull()
+        val guess = maxOf(hits.maxOf { it.h } * 3.0, sh * 0.05)
+        return maxOf(cap?.times(1.3) ?: 0.0, guess)
     }
 }

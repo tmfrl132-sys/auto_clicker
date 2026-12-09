@@ -171,6 +171,9 @@ private fun ScenarioSettings(vm: EditorViewModel) {
         SecondsField("단계 사이 기본 간격", s.stepGapMs, { ms -> vm.update { it.copy(stepGapMs = ms) } }, Modifier.fillMaxWidth())
         Text("모든 단계 실행 전에 이만큼 기다려. 단계별 '실행 전 대기'는 여기에 더해져.", style = MaterialTheme.typography.bodySmall)
         TargetAppRow(vm)
+        SwitchRow("빠른 검색 (축소 비교 후 원본 확인)", s.fastMatch) { v -> vm.update { it.copy(fastMatch = v) } }
+        Text("화면을 절반으로 줄여 후보를 찾고 후보 자리만 원본으로 다시 확인해. 못 찾는 이미지가 생기면 꺼봐.",
+            style = MaterialTheme.typography.bodySmall)
         SwitchRow("사람처럼 (시간·위치 무작위 편차)", s.humanize.enabled) { e ->
             vm.update { it.copy(humanize = it.humanize.copy(enabled = e)) }
         }

@@ -357,3 +357,56 @@ class ScenarioRunnerTest {
         assertEquals(setOf("img_2won.png", "img_coupang.png"), s.images())
     }
 }
+
+class TargetFirstTest {
+    private fun step(targetFirst: Boolean, anchors: Int = 1) = FindStep(
+        "s1", targets = listOf(Target("2won.png")),
+        anchors = (0 until anchors).map { Target(if (it == 0) "coupang.png" else "ad$it.png") },
+        targetFirst = targetFirst, delayAfterMs = 0,
+    )
+
+    /** 찾을 이미지 먼저: 결과가 기준 먼저와 같아야 함 (참여완료 줄 건너뛰고, 기준 없는 줄의 2원 무시) */
+    @Test fun sameResultBothOrders() = kotlinx.coroutines.test.runTest {
+        for (tf in listOf(true, false)) {
+            val dev = FakeDevice()
+            dev.items = listOf(
+                FakeDevice.Item("2won.png", 800, 100),            // 광고 아이콘 없는 줄 → 무시
+                FakeDevice.Item("coupang.png", 50, 400),          // 참여완료 줄 (2원 없음)
+                FakeDevice.Item("coupang.png", 50, 700),
+                FakeDevice.Item("2won.png", 800, 700),            // 👉
+                FakeDevice.Item("coupang.png", 50, 1000),
+                FakeDevice.Item("2won.png", 800, 1000),
+            )
+            assertTrue(ScenarioRunner(dev).runSingle(step(tf, anchors = 25), com.autoclicker.app.model.Humanize(enabled = false)))
+            assertEquals("targetFirst=$tf", listOf(850 to 730), dev.taps)
+        }
+    }
+
+    /** 2원이 화면에 없으면 기준 이미지는 검색하지 않음 */
+    @Test fun skipsAnchorsWhenNoTarget() = kotlinx.coroutines.test.runTest {
+        var searched = 0
+        val f = object : com.autoclicker.app.engine.Finder {
+            override val width = 1000
+            override val height = 2000
+            override fun find(targets: List<Target>): List<Match> { searched += targets.size; return emptyList() }
+        }
+        assertEquals(null, com.autoclicker.app.engine.Search.find(f, step(true, anchors = 25)))
+        assertEquals(1, searched)
+    }
+
+    /** 기준 이미지 검색은 2원 줄 근처 띠로 제한됨 */
+    @Test fun anchorSearchLimitedToRowBand() = kotlinx.coroutines.test.runTest {
+        val rois = mutableListOf<List<Float>>()
+        val f = object : com.autoclicker.app.engine.Finder {
+            override val width = 1000
+            override val height = 2000
+            override fun find(targets: List<Target>): List<Match> {
+                if (targets.first().image == "2won.png") return listOf(Match(0, 800, 1000, 100, 60, 0.95))
+                rois += targets.map { it.roi }; return emptyList()
+            }
+        }
+        com.autoclicker.app.engine.Search.find(f, step(true, anchors = 3))
+        assertEquals(3, rois.size)
+        rois.forEach { r -> assertTrue(r.toString(), r[2] <= 0.81f && (r[3] - r[1]) * 2000 < 700) }
+    }
+}
